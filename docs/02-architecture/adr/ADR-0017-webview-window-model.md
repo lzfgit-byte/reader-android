@@ -1,7 +1,7 @@
 > **状态**：approved
 > **版本**：v1.0
 > **最后更新**：2026-10-25
-> **取代/被取代**：无（补充 [ADR-0016](ADR-0016-async-script-host-webview.md) 的宿主生命周期部分）
+> **取代/被取代**：补充 [ADR-0016](ADR-0016-async-script-host-webview.md) 的宿主生命周期部分；`challenge` 窗口那一行被 [ADR-0019](ADR-0019-challenge-in-fetch-window.md) 取代（校验改为复用 `fetch` 窗口，`challenge` 仅作兜底）
 
 # ADR-0017：WebView 统一为受管窗口（WebWindow / WebWindows）
 
