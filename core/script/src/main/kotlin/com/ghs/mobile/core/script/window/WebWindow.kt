@@ -207,6 +207,31 @@ class WebWindow internal constructor(
         onMain { runCatching { (view.parent as? ViewGroup)?.removeView(view) } }
     }
 
+    /** 窗口当前是否用桌面 UA（挑战阶段会临时切成设备 UA） */
+    @Volatile
+    private var desktopUa: Boolean = spec.desktopUa
+
+    fun isDesktopUserAgent(): Boolean = desktopUa
+
+    /**
+     * 运行时切换 UA。
+     *
+     * 两个身份都要用到：**取页**要桌面 UA（站点才返回桌面版页面，配置选择器对得上），
+     * **人机校验**要设备 UA（Turnstile 一类会比对 UA 与 JS 侧 `userAgentData` /
+     * Client Hints，伪装成桌面浏览器会被判伪造，表现为"点完验证又刷新回验证页"）。
+     * 切换只改设置，**必须重新 [load] 才生效**。
+     */
+    fun setDesktopUserAgent(desktop: Boolean) {
+        if (desktopUa == desktop) return
+        desktopUa = desktop
+        onMain {
+            if (state == State.CLOSED) return@onMain
+            runCatching {
+                view.settings.userAgentString = if (desktop) UserAgents.UA else UserAgents.DEVICE_UA
+            }
+        }
+    }
+
     /** 关闭并销毁（之后该实例不可再用） */
     fun destroy() {
         if (state == State.CLOSED) return

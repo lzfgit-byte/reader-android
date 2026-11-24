@@ -137,7 +137,14 @@ class HttpScriptHost(
                                     if (handler != null) {
                                         android.util.Log.w("GHS", "fetchHtml ${response.code} → 展示校验窗口 $url")
                                         if (handler(url)) {
-                                            android.util.Log.i("GHS", "人机校验完成，重试 $url")
+                                            android.util.Log.i("GHS", "人机校验完成，取同窗口正文 $url")
+                                            // 校验就在取页窗口里做的：页面已经在那里了，直接读，
+                                            // 不经 OkHttp 重放（换通道 = 换 UA / 指纹，凭证用不上）
+                                            val verified = readVerifiedPage(url)
+                                            if (verified != null) {
+                                                htmlCache?.put(url, verified)
+                                                return verified
+                                            }
                                             val retried = retryOnce(request)
                                             // 校验后仍拿回挑战页：说明这次校验没换来通行凭证，
                                             // 不能把挑战页当正文交出去（否则界面就"没有更多了"）
@@ -195,6 +202,11 @@ class HttpScriptHost(
                 if (handler != null) {
                     android.util.Log.w("GHS", "fetchHtml 回退拿到挑战页 → 展示校验窗口 $url")
                     if (handler(url)) {
+                        val verified = readVerifiedPage(url)
+                        if (verified != null) {
+                            htmlCache?.put(url, verified)
+                            return verified
+                        }
                         val retried = retryOnce(request)
                         if (retried != null && !isChallengePage(retried)) {
                             htmlCache?.put(url, retried)
@@ -259,6 +271,51 @@ class HttpScriptHost(
         }
     }.getOrNull()
 
+    /**
+     * 校验完成后从**同一个取页窗口**取正文。
+     *
+     * 为什么优先它而不是 OkHttp 重放：挑战凭证（Cloudflare 的 `cf_clearance` 一类）跟
+     * UA / 会话绑定。校验发生在哪个 WebView 里，凭证就只对那套标识有效；换通道重放虽然
+     * 带上了 Cookie，但 UA、Client Hints、TLS 指纹都不一样，站点照样当未通过——
+     * 现场表现就是「校验明明过了，主页刷新还是打不开」。同一个窗口里页面已经完成跳转，
+     * 直接读 DOM 即可，**不重载**（重载会作废刚完成的校验）。
+     *
+     * 窗口已经不在、或已被别的任务换了文档时返回 null，交回给重放路径。
+     */
+    private fun readVerifiedPage(url: String): String? {
+        val window = WebWindows.current(WebWindows.FETCH) ?: return null
+        if (!samePage(window.url, url)) {
+            android.util.Log.w("GHS", "取页窗口里不是该页面（${window.url}），回落到重放 $url")
+            return null
+        }
+        val deadline = System.currentTimeMillis() + VERIFIED_READ_TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline) {
+            val html = runCatching { window.eval(OUTER_HTML_JS, EVAL_TIMEOUT_MS) }.getOrNull()
+                ?.let(::normalize)
+                ?: return null
+            if (html.isNotBlank() && !isChallengePage(html) && !tooShortToBeContent(html) &&
+                !isWebViewErrorPage(html)
+            ) {
+                android.util.Log.i("GHS", "校验后同窗口读到正文（${html.length} 字符） $url")
+                return html
+            }
+            runCatching { Thread.sleep(VERIFIED_READ_POLL_MS) }
+        }
+        android.util.Log.w("GHS", "校验后窗口里仍不是正文，回落到重放 $url")
+        return null
+    }
+
+    /** 窗口里当前的文档是不是目标页面（同 host 同路径；挑战页会自行跳到目标地址） */
+    private fun samePage(current: String?, target: String): Boolean {
+        if (current.isNullOrBlank() || target.isBlank()) return false
+        return runCatching {
+            val a = java.net.URI(current)
+            val b = java.net.URI(target)
+            a.host.equals(b.host, ignoreCase = true) &&
+                a.path.orEmpty().trimEnd('/') == b.path.orEmpty().trimEnd('/')
+        }.getOrDefault(false)
+    }
+
 
     private fun logDone(url: String, started: Long) {
         android.util.Log.i("GHS", "fetchHtml done ${System.currentTimeMillis() - started}ms $url")
@@ -319,24 +376,100 @@ class HttpScriptHost(
             }
             return last
         }
-        if (last.isBlank()) return last
 
-        // 取回的是验证页。**不能重载**：重载会把用户刚完成的验证清掉，表现就是
-        // "点了人机验证 → 页面又刷新回验证页"，永远走不出来。
-        // 需要人点选的（Cloudflare 托管挑战）等也没有用，直接交给上层弹可见窗口；
-        // 会自己算完的（工作量验证）才在原地等它离开验证态。
-        if (isInteractiveChallenge(last)) {
-            android.util.Log.w("GHS", "webview 取回需人工验证的页面（title=${titleOf(last)}），交给校验窗口 $url")
-            return last
+        // 取回的是验证页（或页面正在换文档、连 `documentElement` 都读不到）。
+        // **桌面 UA 下的挑战页基本过不了**：Turnstile 会比对 UA 与 JS 侧指纹
+        // （`navigator.userAgentData` / Client Hints），伪装成桌面浏览器会被判成伪造——
+        // 现场就是"点完验证又刷新回验证页"。所以换回**设备 UA** 重来一次：
+        // 同一个窗口、同一个 UA，挑战通常几秒自动通过，通过后直接在这个文档里读正文。
+        if (last.isNotBlank() || windowShowsChallenge()) {
+            android.util.Log.w("GHS", "webview 取回验证页（title=${titleOf(last)}），换设备 UA 重试 $url")
+            val viaDeviceUa = fetchChallengeWithDeviceUa(url)
+            if (viaDeviceUa.isNotBlank() && !isChallengePage(viaDeviceUa) && !isWebViewErrorPage(viaDeviceUa)) {
+                deviceUaHosts += hostOf(url)
+                return viaDeviceUa
+            }
+            // 设备 UA 下仍停在验证页：需要真人点一下，交给上层弹可见窗口
+            // （同一个窗口，用户看到的就是这个页面，校验完原地读正文）
+            android.util.Log.w("GHS", "设备 UA 下仍是验证页（${describeNonContent(viaDeviceUa)}），交给校验窗口 $url")
         }
-        android.util.Log.i("GHS", "webview 仍取回验证页（title=${titleOf(last)}），原地等它通过 $url")
-        waitChallengeGone()
-        // 等完之后重新读同一个文档（不重新加载）
-        val refreshed = runCatching {
-            executePageInternal(url, OUTER_HTML_JS, show = false, waitRedirect = false, reload = false)
-        }.getOrNull().orEmpty()
-        return if (refreshed.isNotBlank()) refreshed else last
+        return last
     }
+
+    /** 取页窗口里当前文档是不是验证页（读 DOM 失败时用它判断值不值得换设备 UA 重试） */
+    private fun windowShowsChallenge(): Boolean {
+        val window = WebWindows.current(WebWindows.FETCH) ?: return false
+        val probe = runCatching { window.eval(CHALLENGE_PROBE_JS, 2_000) }.getOrNull() ?: return false
+        val text = normalize(probe)
+        val title = text.substringBefore(SEP)
+        val marker = text.substringAfterLast(SEP, "0") == "1"
+        return marker || looksLikeChallengeTitle(title)
+    }
+
+    /**
+     * 用**设备 UA** 在取页窗口里重来一次挑战页，并等它自己通过。
+     *
+     * 为什么换 UA：见 [fetchWithWebView] 的说明——桌面 UA 的 WebView 在 Turnstile
+     * 眼里是伪造身份，永远过不去。
+     * 为什么必须是同一个窗口：凭证与 UA、会话绑定；通过后页面就在这个文档里，
+     * 直接读 DOM 即可，不再经 OkHttp 重放（换通道等于换指纹，凭证立刻作废）。
+     *
+     * 返回空串表示仍停在验证页，交由上层弹可见校验窗。
+     */
+    private fun fetchChallengeWithDeviceUa(url: String): String {
+        val window = WebWindows.current(WebWindows.FETCH) ?: return ""
+        val epoch = cancelEpoch.get()
+        if (!fetchLock.tryLock(FETCH_LOCK_WAIT_MS, TimeUnit.MILLISECONDS)) return ""
+        WebViewFallbackHub.start(url)
+        try {
+            // 窗口可能刚以桌面身份加载过挑战页：换 UA 必须重新加载才生效。
+            // 本来就是设备 UA（这个站点之前已经踩过）时不用再来一次，等它通过就行。
+            if (window.isDesktopUserAgent()) {
+                val task = FetchTask()
+                window.setPageFinishedListener { _, _ -> task.loaded.countDown() }
+                window.setHttpErrorListener { _, _ -> task.loaded.countDown() }
+                window.setErrorListener { _, _ -> task.loaded.countDown() }
+                onMain {
+                    applyWebViewProxy(url)
+                    window.setDesktopUserAgent(false)
+                    val view = window.view
+                    runCatching { view.stopLoading() }
+                    WebViewFallbackHub.attach(view)
+                    // 设备 UA 下**不能**再带桌面 Client Hints：那正是挑战页判伪造的依据
+                    view.loadUrl(url, mapOf("Accept-Language" to LANGUAGE))
+                }
+                awaitLoaded(task, epoch)
+            }
+            if (cancelEpoch.get() != epoch) return ""
+            android.util.Log.i("GHS", "挑战页改用设备 UA，等它通过 $url")
+            // 只等「会自己通过」的那一类；等不到就交给用户点（同一窗口，不用重新加载）
+            waitChallengeGone(AUTO_CHALLENGE_WAIT_MS)
+            val html = runCatching { window.eval(OUTER_HTML_JS, EVAL_TIMEOUT_MS) }
+                .getOrNull()
+                ?.let(::normalize)
+                .orEmpty()
+            android.util.Log.i(
+                "GHS",
+                "设备 UA 挑战结果 len=${html.length} title=${titleOf(html)} $url",
+            )
+            return if (html.isNotBlank() && !isChallengePage(html) && !isWebViewErrorPage(html)) html else ""
+        } catch (error: Throwable) {
+            android.util.Log.w("GHS", "设备 UA 挑战失败 ${error.javaClass.simpleName}: ${error.message}")
+            return ""
+        } finally {
+            fetchLock.unlock()
+            WebViewFallbackHub.stop()
+        }
+    }
+
+    /** 挑战过就得用设备 UA 的站点：记住它，后续取页直接用设备 UA，不再先白试一次桌面身份 */
+    private val deviceUaHosts = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    private fun needsDeviceUa(url: String): Boolean = hostOf(url) in deviceUaHosts
+
+    private fun hostOf(url: String): String = runCatching {
+        java.net.URI(url).host.orEmpty()
+    }.getOrDefault("")
 
     override fun request(
         url: String,
@@ -399,25 +532,21 @@ class HttpScriptHost(
      *
      * [waitRedirect] 用于「工作量验证」这类拦截页：它先返回一段自己执行脚本的页面，
      * 算完后**跳转**或**种 Cookie**，此时求值会被验证脚本堵住，必须等它通过。
-     *
-     * [reload] 为 false 时**不重新加载**，只在当前文档里求值：验证页通过后要读正文，
-     * 此时重载会把刚拿到的通行 Cookie 和页面状态一起清掉。
      */
     private fun executePageInternal(
         url: String,
         code: String,
         show: Boolean,
         waitRedirect: Boolean,
-        reload: Boolean = true,
     ): String {
         // 只要在用 WebView 取页，就让 UI 出现「显示 webview」入口
-        if (reload) WebViewFallbackHub.start(url)
+        WebViewFallbackHub.start(url)
         try {
             // 记住本次调用的代号：只有这之后发生的「取消」才作数
-            return runInFetchWindow(url, code, show, cancelEpoch.get(), waitRedirect, reload)
+            return runInFetchWindow(url, code, show, cancelEpoch.get(), waitRedirect)
         } finally {
             // 撤掉入口：失败分支会 throw，放在其后就永远不执行
-            if (reload) WebViewFallbackHub.stop()
+            WebViewFallbackHub.stop()
         }
     }
 
@@ -428,20 +557,13 @@ class HttpScriptHost(
         show: Boolean,
         epoch: Long,
         waitRedirect: Boolean,
-        reload: Boolean,
     ): String {
-        // 只读当前文档时不新建窗口：没有窗口说明页面已经不在了
-        val window = if (reload) {
-            WebWindows.acquire(WebWindows.FETCH_SPEC)
-        } else {
-            WebWindows.current(WebWindows.FETCH) ?: return ""
-        }
+        val window = WebWindows.acquire(WebWindows.FETCH_SPEC)
         if (!fetchLock.tryLock(FETCH_LOCK_WAIT_MS, TimeUnit.MILLISECONDS)) {
             throw IllegalStateException("取页窗口正忙，请稍后再试")
         }
         try {
             val task = FetchTask()
-            if (reload) {
                 // 桥与回调都指向「当前任务」：窗口复用后不会把结果写进上一个任务的槽位
                 window.setBridge(
                     done = { value -> task.finish(value) },
@@ -460,6 +582,9 @@ class HttpScriptHost(
                     // WebView 兜底也必须走代理，否则直连会被站点挡掉
                     applyWebViewProxy(url)
                     val view = window.view
+                    // 每个任务都从桌面身份开始：挑战阶段可能把窗口切成设备 UA，
+                    // 不还原会让下一个站点拿到移动版页面（选择器全对不上）
+                    window.setDesktopUserAgent(!needsDeviceUa(url))
                     runCatching { view.stopLoading() }
                     runCatching { view.clearHistory() }
                     // 登记实例：用户点「显示 webview」时把它直接挂到窗口上
@@ -468,17 +593,18 @@ class HttpScriptHost(
                     if (show) WebViewMirrorLauncher.open(context, url)
                     // WebView 也要桌面页面：中文 + 桌面 Client Hints 一起附上
                     val pageHeaders = mutableMapOf("Accept-Language" to LANGUAGE)
-                    pageHeaders.putAll(com.ghs.mobile.core.engine.net.UserAgents.clientHints())
+                    if (window.isDesktopUserAgent()) {
+                        pageHeaders.putAll(com.ghs.mobile.core.engine.net.UserAgents.clientHints())
+                    }
                     view.loadUrl(url, pageHeaders)
                 }
 
                 // 桌面页资源多、广告脚本常卡住 onPageFinished（实测 25s 都不来）：
                 // 并行轮询 DOM 就绪，正文出现就取，不再干等"页面彻底加载完"
-                startDomPoll(window, task, epoch)
+                startDomPoll(window, task, epoch, url)
                 awaitLoaded(task, epoch)
-                // 验证页会自己跳转或需要重载：等它通过再求值，否则会被验证脚本堵住
-                if (waitRedirect && task.failure == null) waitChallengeGone()
-            }
+            // 验证页会自己跳转或需要重载：等它通过再求值，否则会被验证脚本堵住
+            if (waitRedirect && task.failure == null) waitChallengeGone()
 
             if (task.failure == null) {
                 val raw = runCatching { window.eval(executeJs(code), EVAL_TIMEOUT_MS) }.getOrNull()
@@ -504,13 +630,16 @@ class HttpScriptHost(
         }
     }
 
-    private fun startDomPoll(window: WebWindow, task: FetchTask, epoch: Long) {
+    private fun startDomPoll(window: WebWindow, task: FetchTask, epoch: Long, url: String) {
         Thread {
             repeat(DOM_POLL_ATTEMPTS) {
                 Thread.sleep(DOM_POLL_INTERVAL_MS)
                 if (task.loaded.count == 0L) return@Thread
                 if (cancelEpoch.get() != epoch) return@Thread
-                val ready = runCatching { window.eval(READY_JS) }.getOrNull()?.trim() == "true"
+                // 就绪判定要带上**目标地址**：复用的窗口里还留着上一个站点的大页面，
+                // 只看 readyState / body 长度会在导航提交前就把旧文档判成"就绪"，
+                // 于是拿回上一个站点的 HTML（现场：shasha 取回 bad.news 的页面，列表 0 条）
+                val ready = runCatching { window.eval(readyJs(url)) }.getOrNull()?.trim() == "true"
                 if (ready) {
                     android.util.Log.i("GHS", "webview DOM ready: ${window.url}")
                     task.loaded.countDown()
@@ -556,10 +685,10 @@ class HttpScriptHost(
      *
      * 返回 true 表示已离开验证态；false 表示等到上限仍未通过。
      */
-    private fun waitChallengeGone(): Boolean {
+    private fun waitChallengeGone(timeoutMs: Long = CHALLENGE_WAIT_MS): Boolean {
         val window = WebWindows.current(WebWindows.FETCH) ?: return false
         val started = System.currentTimeMillis()
-        val deadline = started + CHALLENGE_WAIT_MS
+        val deadline = started + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             // 2s 超时：验证脚本没跑完时这里返回 null，正好当作"还没好"
             val raw = runCatching { window.eval(CHALLENGE_PROBE_JS, 2_000) }.getOrNull()
@@ -696,8 +825,18 @@ class HttpScriptHost(
         /** 等验证页通过的上限：手机算工作量验证实测要 1~2 分钟，留足余量 */
         private const val CHALLENGE_WAIT_MS = 120_000L
 
+        /**
+         * 设备 UA 下**自动通过**的等待上限：托管挑战一般 5~15 秒自己过。
+         * 超时就交给用户点（可见校验窗），别让人对着转圈干等两分钟。
+         */
+        private const val AUTO_CHALLENGE_WAIT_MS = 30_000L
+
         /** 验证页轮询间隔 */
         private const val CHALLENGE_POLL_MS = 800L
+
+        /** 校验完成后等正文出现的上限：校验通过时列表可能还在渲染 */
+        private const val VERIFIED_READ_TIMEOUT_MS = 12_000L
+        private const val VERIFIED_READ_POLL_MS = 400L
 
         /** 探测串里的分隔符（\u0001 不会出现在标题与正文里） */
         private const val SEP = "\u0001"
@@ -726,10 +865,28 @@ class HttpScriptHost(
         private const val DOM_POLL_INTERVAL_MS = 800L
         private const val DOM_POLL_ATTEMPTS = 16
 
-        /** 正文出现即视为可解析，不要求图片 / 广告脚本全部加载完 */
-        private const val READY_JS =
-            "(document.readyState==='interactive'||document.readyState==='complete')" +
-                "&&!!document.body&&document.body.innerHTML.length>200"
+        /** 正文出现即视为可解析，不要求图片 / 广告脚本全部加载完；同时要求**地址对得上** */
+        private fun readyJs(url: String): String {
+            val target = org.json.JSONObject.quote(url)
+            return """
+                (function(){
+                  try{
+                    var want = $target;
+                    var have = String(location.href || '');
+                    function norm(u){ return u.split('#')[0].replace(/\/+${'$'}/, ''); }
+                    if (norm(have) !== norm(want)) {
+                      // 允许挑战页 / 站内跳转：同 host 也算就绪，跨 host 一律不算
+                      try {
+                        var a = new URL(have), b = new URL(want);
+                        if (a.host !== b.host) return false;
+                      } catch (e) { return false; }
+                    }
+                    var ok = (document.readyState === 'interactive' || document.readyState === 'complete');
+                    return ok && !!document.body && document.body.innerHTML.length > 200;
+                  }catch(e){ return false; }
+                })()
+            """.trimIndent()
+        }
 
         /** 这些状态码说明直连被挡（Cloudflare / 校验页），值得用无头 WebView 再试一次 */
         private val WEBVIEW_FALLBACK_CODES = setOf(403, 492, 429, 503)

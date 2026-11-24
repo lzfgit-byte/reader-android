@@ -29,6 +29,10 @@ import com.ghs.mobile.core.script.window.WebWindows
  * 取页被站点挡住时由 [ChallengeGate] 拉起：顶部说明、中间可见 WebView、
  * 底部取消 / 我已完成。页面不再命中挑战特征时自动关闭，原请求继续。
  *
+ * **校验就用取页的那个 WebView**（[com.ghs.mobile.core.script.window.WebWindows.FETCH]）：
+ * 挑战凭证与 UA / 会话绑定，换实例校验等于白做；同一个窗口里页面通过后直接读正文即可。
+ * 只有拿不到取页窗口时（例如图片兜底触发的校验）才临时新建一个独立窗口。
+ *
  * 注意：站点直接返回 403 时 WebView 不会触发 onPageFinished，
  * 所以这里既靠页面回调，也有定时兜底检测，并且把 HTTP 错误显示给用户看。
  */
@@ -38,6 +42,9 @@ class ChallengeActivity : Activity() {
 
     /** 复用取页窗口时不能销毁它：请求还要在同一个窗口里继续 */
     private var destroyOnClose = true
+
+    /** 本次校验是否发生在取页窗口里（是则页面已在其中，不再重新加载） */
+    private var reusedFetchWindow = false
 
     /** 主框架 403/429 次数：连续两次就放弃，避免无意义等待 */
     private var httpErrorCount = 0
@@ -73,15 +80,21 @@ class ChallengeActivity : Activity() {
         }
         root.addView(hint, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-        // 校验用**真实设备标识**的独立窗口：Turnstile 会比对 UA 与 JS 侧的
-        // platform / userAgentData，套桌面 UA 会被判成伪造而一直不过。
-        // 通过后的凭证落在共享 CookieManager 上，取页仍可用桌面 UA。
-        val window = WebWindows.acquire(WebWindows.CHALLENGE_SPEC)
+        // 校验必须在**正在取页的那个 WebView** 里完成（ADR-0019）。
+        // 挑战凭证（Cloudflare 的 cf_clearance 一类）与 UA / 会话绑定：另开一个 WebView
+        // 去校验，取页通道拿不到可用的凭证，现场表现就是「校验通过了，主页还是打不开」。
+        // 同一个实例还有个直接好处：校验后页面已经在里面，可以直接读正文，不必重放请求。
+        val fetchWindow = WebWindows.current(WebWindows.FETCH)
+        val window = fetchWindow ?: WebWindows.acquire(WebWindows.CHALLENGE_SPEC)
         this.window = window
-        this.destroyOnClose = true
+        this.destroyOnClose = fetchWindow == null
+        this.reusedFetchWindow = fetchWindow != null
         val view = window.view
         CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
+        // 独立的校验窗口才开第三方 Cookie；取页窗口保持原设置（开了 Cloudflare 挑战页会白屏）
+        if (fetchWindow == null) {
+            CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
+        }
         // 校验窗口与普通请求使用同一套代理判定：来源声明直连就直连，
         // forceProxy 命中仍走代理。窗口不绕过代理。
         runCatching {
@@ -163,11 +176,26 @@ class ChallengeActivity : Activity() {
         )
         android.util.Log.i(
             "GHS",
-            "challenge window ua=${com.ghs.mobile.core.engine.net.UserAgents.DEVICE_UA}",
+            "challenge window ua=${view.settings.userAgentString} reuseFetch=$reusedFetchWindow",
         )
-        view.loadUrl(url, pageHeaders)
+        // 复用取页窗口时挑战页已经在里面了（正是它把流程带到这里的）：**不重载**，
+        // 重载会把已经跑了一半的校验清掉。只有窗口里不是这个页面（被别的任务换过文档）才加载。
+        if (!reusedFetchWindow || !samePage(window.url, url)) {
+            view.loadUrl(url, pageHeaders)
+        }
         // 兜底：即使页面不回调，也要开始检测（403/挑战页常见）
         scheduleDetection(FIRST_CHECK_DELAY_MS)
+    }
+
+    /** 窗口里当前的文档是不是本次要校验的页面（同 host 同路径，挑战页会自行跟随跳转） */
+    private fun samePage(current: String?, target: String): Boolean {
+        if (current.isNullOrBlank() || target.isBlank()) return false
+        return runCatching {
+            val a = java.net.URI(current)
+            val b = java.net.URI(target)
+            a.host.equals(b.host, ignoreCase = true) &&
+                a.path.orEmpty().trimEnd('/') == b.path.orEmpty().trimEnd('/')
+        }.getOrDefault(false)
     }
 
     override fun onDestroy() {

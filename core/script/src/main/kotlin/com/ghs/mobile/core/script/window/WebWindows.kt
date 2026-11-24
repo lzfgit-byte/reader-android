@@ -36,11 +36,13 @@ object WebWindows {
     val BROWSER_SPEC = WindowSpec(BROWSER, WindowReuse.SINGLETON)
 
     /**
-     * 人机校验：可见窗口，每次校验一个新的（对齐 Electron 的 win_open），结束即销毁。
+     * 人机校验：**没有取页窗口时**的兜底可见窗口（例如图片兜底触发的校验）。
      *
-     * **不伪装桌面 UA**：校验页要判断"这是不是一个真浏览器"，UA 与 JS 侧
-     * platform / userAgentData 不一致会被直接判失败（表现为点完验证又刷新回验证页）。
-     * 通过后拿到的凭证落在共享 CookieManager 上，取页仍可用桌面 UA。
+     * 正式取页的校验不新建窗口：就在取页窗口（[FETCH_SPEC]）里完成——挑战凭证与
+     * UA / 会话绑定，换实例校验等于白做（ADR-0019）。
+     *
+     * 用**设备真实 UA**：Turnstile 一类会比对 UA 与 JS 侧指纹，套桌面 UA 会被判伪造；
+     * 取页窗口在挑战阶段同样切到设备 UA（见 `WebWindow.setDesktopUserAgent`）。
      */
     val CHALLENGE_SPEC = WindowSpec(CHALLENGE, WindowReuse.PER_TASK, desktopUa = false)
 
