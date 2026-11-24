@@ -327,4 +327,12 @@
 - 验证：`/api/debug/run` 打 `config.getUrlReplace(cheerio.load(getHtml(searchUrl)))` 看组与当前项；
   再打 `config.adapterLoadUrl(url, groups)` 看最终 URL 是否只改了目标参数、`page` 是否被删，最后真机点一遍。
 
+## 30. Cloudflare 保护的站点只能拿到**移动版**：桌面选择器一条都命中不了
 
+- 现象：站点在应用里能打开（校验也过了），但 `page items=0`；抓下来的 HTML 是 `<html class="android">`，
+  桌面那套 `div.content-left` / `div.link.show` 一个都不存在。
+- 原因：挑战必须用**设备 UA** 通过（桌面 UA 会被 Turnstile 判成伪造），而站点按 UA 返回移动版；
+  凭证绑定 UA，换回桌面 UA 取页又会 403。应用侧没有别的通道能拿到桌面版（见 ADR-0019）。
+- 写法：`getItems` 里**同时写桌面版与移动版两段选择器**，用 `data-*` 上的播放地址/封面兜住移动版；
+  移动版列表块的第一个 `tags` 记得放播放类型（`video[data-type]`），否则 `getDetailInfo` 走不到直播分支、详情页一直转圈。
+- 验证：`GET /api/state` 的 `items` 与截图；`page items=` 日志能直接看出是 0 条还是解析报错。
