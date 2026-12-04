@@ -29,6 +29,12 @@
 
 ### Changed
 
+- **规则补充：站点逻辑归配置（AGENTS.md §7）**：代码里不得出现站点特定逻辑——具体域名 / 站点名、路径前缀或节点号（如 `/dmNNN/`）、站点专属请求头或 Cookie 名、为某一个站点的页面结构写的兜底分支。这类差异一律由配置承担（`getItems` / `getDetailInfo` / `getUrlReplace` 等），代码只提供通用能力。写了配置能解决的东西却去改代码，按违规处理：回滚代码、把逻辑落到配置、记 `CHANGELOG.md`。设计文档 §5.23 同步新增「站点差异只在配置里」一条。
+
+- **规则补充：反爬不硬闯（AGENTS.md §8）**：站点风控（Cloudflare 托管挑战 / Turnstile / 指纹识别）**同一个问题换过两轮身份**（UA、代理、窗口、请求头）仍不通时，停止盲试——把已排除的假设、卡在哪一步、还剩哪些路写进文档，结论交给用户定；不得用"再改一版试试"代替结论，也不得让未验证的改动留在工作区。规则落在 `AGENTS.md` §8 表格新增一行「反爬不硬闯」，与已有的「交互受阻先问」配套。
+
+- **规则补充：交互受阻先停下来问用户（AGENTS.md §8）**：有些步骤只有人能过——人机校验、系统弹窗、外部登录、页面上的按钮 / 拖动 / 输入。代理反复试仍推不动时，不再硬撑或盲试，而是**停下来说明卡在哪一步、需要用户做什么、有哪些可选做法**，等用户决定后继续；同时明确"没验证成功"不得写成"已修复"。规则落在 `AGENTS.md` §8 表格新增一行「交互受阻先问」。
+
 - **隐藏态细进度条删掉，改成右上角「当前时间 / 总时长」（F06）**：控制层自动隐藏后，屏幕最底部那条 3dp 细进度条贴在系统手势条那一带，既挡画面边缘、又容易被系统栏裁成一条粗线（上一轮才为它定过高度）。现在整条删掉，改成**右上角常驻一行时间**——`00:44 / 2:41:40`，半透明圆角底、不吃点击（点它仍然是"唤出控制层"）、用 `statusBarsPadding` 让开状态栏；总时长未知（直播 / 长度为 0）时显示 `--:--`；控制层唤出后这行消失（底栏本来就有时间，不重复）。设计文档 §5.6、[ui-implementation](docs/02-architecture/ui-implementation.md) §6、功能登记表 F06 已同步。验证（avjoy 配置首条，APK 0.1.34，真机 emulator-5554）：控制层隐藏时截图右上角「00:16 / 2:41:40」（[c3-hidden](tmp/c3-hidden.png)）、7 秒后同一位置变成「00:44 / 2:41:40」（[c4-hidden2](tmp/c4-hidden2.png)），对两张图做品牌紫色像素扫描（`#7C4DFF` ±40）**0 行命中**——底部那条紫线确实没了；单击唤出控制层后右上角时间消失、底栏显示「00:46 / 2:41:40」（[c5-controls](tmp/c5-controls.png)）。**未验证**：横屏 / 全屏下的位置（模拟器没跟随 `user_rotation` 与全屏请求旋转，仍停在 1080×2400 竖屏）；布局按 `TopEnd` 锚定，横屏应在右上角，但没有截图证据。
 
 - **漫画切话不再"像卡住"：整屏 loading 遮罩（F05）**：从目录或底部「下一话」切话是一次网络请求（取新一话的图片列表），此前请求期间屏幕还停在上一话、什么提示都没有，点完像没反应。现在请求期间盖一层遮罩 + 转圈，写明「正在打开第 N 话…」和目标话标题，遮罩吃掉所有触摸（连点不会叠出第二个请求）；失败（取不到图片 / 请求异常）时收起遮罩、弹一句「第 N 话没取到图片，稍后再试」并留在原话；成功才换页并回到该话第 1 页；等待期间用户退出阅读器，结果回来也不再把人拽回阅读器。设计文档 §5.5、[ui-implementation](docs/02-architecture/ui-implementation.md) §6、功能登记表 F05 已同步。验证（rman8《姨见钟情》，APK 0.1.32/33）：点目录「第6話」后 0.7s 截到遮罩「正在打开第 6 话…／第6話-被「磋磨」掉的理性」（[b35-overlay6](tmp/b35-overlay6.png)），日志 `chapter switch start #6` `10:42:17.610` → `chapter switch done #6: 157 pages` `10:42:19.783`（2.17s），随后落到「第6話 · 1/157」（[b36-after6](tmp/b36-after6.png)）；另一次从目录切第 3 话同样截到遮罩（[b14-switch2](tmp/b14-switch2.png)，`start #3` `10:30:42.736` → `done #3: 151 pages` `10:30:45.005`）。
@@ -51,9 +57,13 @@
 
 ### Removed
 
+- **回滚 0.1.43 的 F29 取页改动（含站点特定逻辑）**：那轮为"校验过一次以后不再被挡"改了四处——① 把校验过的站点记入**进程级**集合并让后续取页保持设备 UA；② 校验窗复用取页窗口时若还是桌面 UA 先切设备 UA 重载；③ 校验后读正文前先等窗口落到目标页；④ 比较窗口地址时把 `/dmNNN/` 这类**节点号前缀**归一化。前三处是通用机制、可以再做，但第 ④ 处把**某个具体站点的地址形态**写进了代码（节点号是该站点自己的路由写法，换一个站点就完全不成立），整轮改动因此一并回滚（`HttpScriptHost.kt`、`ChallengeActivity.kt` 回到提交前状态，`design.md` 里对应的 v6.35 描述同步撤掉）。**今后站点特定的地址形态、跳转与请求头一律由配置承担**（`getItems` / `getDetailInfo` / `getUrlReplace`），代码只保留通用能力——规则落在 `AGENTS.md` §7，设计文档 §5.23 新增「站点差异只在配置里」。回滚后行为回到 ADR-0019 原样：挑战阶段切设备 UA、通过后原地读页、会话内记住该站点。
+
 - **删除设置里的白名单 / 强制代理名单（F28）**：两栏自由文本、对应的 `proxy_whitelist` / `proxy_force` 存储键与「应用」按钮一并移除。旧版本写入的这两个键仍留在 `device` 作用域里，但新模型不再读取，不会出现"半生效"；想直连的来源改为在配置里写 `isProxy: false`，想强制代理的地址写 `forceProxy`。
 
 ### Fixed
+
+- **人机校验过一次只对当前页生效：下一条又是 403、校验窗空白（F29）**：校验换来的 `cf_clearance` 绑定 UA / IP / 指纹，而取页任务每次开始都会把窗口重置回桌面 UA——人工在校验窗里过掉之后，下一条详情立刻又换回桌面身份，凭证作废，于是「首页能开、点收藏还是打不开」，且校验窗复用了一张桌面 UA 下加载到一半的空白页、点「我已完成」也读不回正文。现在：① 校验成功后把该站点记入**进程级** `DEVICE_UA_HOSTS`，后续取页保持设备 UA（同一窗口、同一凭证）；② 校验窗复用取页窗口时若窗口仍是桌面 UA，**先切设备 UA 重载**再展示（已经是设备 UA 的挑战中途不重载，避免清掉跑了一半的校验）。设计文档 §5.22 / §5.23 / §8.14 已同步（v6.35）。验证（真机 emulator-5554，APK 0.1.42，MissAV 经代理）：首页 `13:18:33 fetchHtml 403 → webview fallback` → `13:18:34.937 webview DOM ready`（页面 329,538 字符）→ `13:18:35.167 fetchHtml done 1716ms` → `page items=55`，不再需要手动过一次校验；收藏 `fns-281` 仍先 403（OkHttp 无凭证），校验窗日志 `13:20:14 校验窗复用了桌面 UA 的窗口，切设备 UA 重载`，重载后该页最终加载成功（`13:21:38 challenge page finished`，整次 `fetchHtml done 151312ms`）。**未验证**：详情是否稳定解析出 m3u8 并起播（151 秒那次之后界面回到列表，`detail result` 日志已被冲掉；紧接着的 `snos-529` 又弹空白校验窗，CF 挑战页在模拟器 WebView 里加载极慢/白屏，无法确认是解析问题还是挑战未过）；移动版详情页的 `eval-packer` 是否存在、需不需要补移动版解析。**未覆盖**：换代理节点/出口 IP 后的表现。**已回滚（2026-12-04）**：这轮改动里的 `/dmNNN` 路径归一化是具体站点的路由写法，属于"站点特定逻辑进代码"，整轮撤回（见 `### Removed` 第一条），行为回到 ADR-0019 原样。
 
 - **人机校验：校验窗口与「显示 webview」不是同一个 WebView，校验过了页面照样打不开（F29）**：Cloudflare 一类站点的挑战页会比对 UA 与 JS 侧指纹（`navigator.userAgentData` / Client Hints），原先的校验窗口是**另开**的 WebView（设备 UA），通过后再用 OkHttp（桌面 UA）重放原请求——凭证 `cf_clearance` 绑定 IP / UA / 浏览器指纹，换实例换通道等于没校验，现场就是「校验明明过了，主页刷新还是打不开」；右上角「显示 webview」显示的又是第三个页面，用户看不到自己刚校验的那一页。现在**校验就在取页窗口里做**：取页被挡 → 同一个窗口切设备 UA 重载 → 托管挑战通常 0.8~2 秒自动通过 → 校验后**原地读 DOM**，不再重放请求；只有需要人点时才把**同一个窗口**挂到 `ChallengeActivity` 上（「显示 webview」看到的就是校验页）。每个取页任务开始重置回桌面 UA，避免上一个站点的身份串味；同时修掉一个复用时序坑——窗口里还留着上一个站点的大页面时，DOM 就绪判定会在导航提交前把旧文档当成就绪，于是「取 shasha 却解析出 bad.news 的 HTML、列表 0 条」，现在就绪判定会核对 `location.href`。另：Cloudflare 保护来源在设备 UA 下只会返回**移动版**，桌面选择器一条都命中不了，所以把 `bedNews` 配置的 `getItems` 补了一段移动版选择器（`div.twi.hasMedia.link` + `video.my-videos[data-source]`，第一个标签取 `data-type` 以便 `getDetailInfo` 直接走播放）。决策与取证见 [ADR-0019](docs/02-architecture/adr/ADR-0019-challenge-in-fetch-window.md)，设计文档 §5.22 / §5.23 / §8.14、[ui-implementation](docs/02-architecture/ui-implementation.md) §4.1 / §4.1.1、功能登记表 F29 已同步。验证（真机 emulator-5554，APK 0.1.35~0.1.39，`bad.news` 经代理）：修复前 `13:14:56 fetchHtml 403` → 校验窗口（设备 UA）11 秒自动通过 → `13:15:08 人机校验后仍被挡（挑战页）`，界面「没有更多了」；改成桌面 UA 的校验窗口则点「验证」后 `13:18:45 / 13:19:46` 连续两次 403 放弃。修复后 `13:35:27 验证页已通过（830ms, title=成人短视频精选…, body=4121）` → `设备 UA 挑战结果 len=273094` → `page items=25`，列表 25 张卡片带封面与标题（[g4-list](tmp/g4-list.png)），点开首条直接起播 `00:10 / 1:11:07`（[g6-player](tmp/g6-player.png)）；回归 `shasha` 48 条、`18comic` 80 条。**未验证**：需要人手点「验证」再点「我已完成」的那条分支（本轮挑战都在 1 秒内自动通过，没能造出手动样本）；`ChallengeGate` 单飞合并与后台通知的验收仍未做。站点适配技能补一条坑（[pitfalls](.dsh/skills/ghs-site-to-config/references/pitfalls.md) 第 30 条）：Cloudflare 保护的来源只能拿到移动版，getItems 要同时写移动版选择器，且移动版列表块的第一个 tag 必须是播放类型。
 - **配置重载 / 切站时会话被换掉，进行中的详情解析会一直等（F04）**：网页端保存配置、恢复备份都会通知 App 重载，重载要先关掉旧 `ReaderSession` 再建新的；如果这时正点着条目解析详情，旧会话已经没了、解析协程还在等一个永远不会回来的取页结果——界面停在「正在解析详情… 已用 55s」，只能点取消（本轮实测遇到一次，日志停在 `detail start` 之后没有任何 `fetchHtml start`）。现在重载/切站时先取消这次解析、收起浮层，重建完会话再让用户重新点。0.1.33 上重复同一操作未再卡住，条目照常打开（`chapter switch` 与 `comic pages=` 日志齐全）。
@@ -82,6 +92,15 @@
 - **视频播放补上 Referer（F06）：详情页直连播放的 m3u8 一律 403**：`Screen.VideoPlayer` 早就有 `referer` 参数、剧集播放也传了，但**条目直接进播放器那条路径没传**，`HttpDataSource` 因此不带 `Referer`；视频 CDN（如 `surrit.com`）缺它整站 403，表现成"m3u8 地址解析成功、播放器报 `ERROR_CODE_IO_BAD_HTTP_STATUS`"，很容易被误判成出口 IP 被封。现在按设计文档 §5.6「媒体请求带站点 Referer」补齐：新增 `playbackReferer()`，优先用条目来源页 `jumpUrl`（与站点自己的播放器一致），非绝对地址时退回站点 origin；Referer 挂在 DataSource 的默认请求头上，所以 playlist 之后返回的子播放列表与分片也带同一个头。实测 `https://missav.ws/cn/caribbeancom-102626-001`：`00:20 / 1:07:06` 正常出画面并推进，A/B 对照（`net.request` 带 Referer=200 返回 `#EXTM3U`、不带=403）见 `.dsh/skills/ghs-site-to-config/references/pitfalls.md` 第 23 条。
 
 ### Docs
+
+- **F29 记录「托管挑战」卡点，本轮实验改动已回滚**：为搞清楚"为什么 WebView 不能像真机浏览器一样访问"，本轮改了三处并在模拟器上实测，**全部已回滚**（`UserAgents.kt` 回到设备默认 UA，`HttpScriptHost` / `ChallengeActivity` 去掉"挑战即记站点"与诊断日志；`version.properties` 恢复到 0.1.44 / 45，不产生空版本号）：
+  1. 设备 UA 去掉 `; wv` 与 `Version/4.0`（WebView 默认 UA 是兼容性定义强制的格式，见 [AOSP CDD](https://source.android.google.cn/docs/compatibility/9/android-9-cdd)、[Chromium 博客](https://android-developers.googleblog.com/2024/12/user-agent-reduction-on-android-webview.html)）；
+  2. 一检测到挑战就记住该站点，不再等校验通过；
+  3. 给校验窗与取页超时加状态诊断日志。
+
+  **实测结论（模拟器 emulator-5554，2026-12-04）**：改完只解决了一半——列表页从「45s 超时 → 白屏 → 弹校验窗」变成 **1.3~1.6s 拿到 328~343KB 正文**；**详情页仍然白屏**：主框架 403 之后 WebView 的主线程被卡死，`onPageFinished` 不触发、连每 800ms 一次的状态探测脚本都拿不到返回。取证：同一 URL 用 curl 经同一代理拿到 `403` + `Just a moment...`（5.9KB，`cType: 'managed'`，托管挑战，**没有勾选框**）；Cookie 库里 `.missav.ws` 的 `cf_clearance` 是 21:45:39 点 Turnstile 勾选框那次签发的（有效期一年），说明**交互式 Turnstile 能过、托管挑战过不了**。**已排除**：网络（curl 能拿到挑战页）、缺 Cookie（清空 Cookie 库后复现）、`; wv`/`Version/4.0`（去掉后详情仍白屏）。**未排除**：出口 IP 被站点判定高风险、模拟器 WebGL/WebAssembly 环境异常（两者都要真机或换出口才能复测）。
+
+  落文档：设计文档 §5.23 新增「已知限制：托管挑战」表（交互式 Turnstile vs 托管挑战）与取证、功能登记表 F29 备注同步、`AGENTS.md` §8 新增「反爬不硬闯」。**这条线到此暂停**，受托管挑战保护的详情页要不要支持，属产品决策。
 
 - **技能补第 29 条坑：筛选/排序别手写选项表，参数名与当前值都在页面里**（`.dsh/skills/ghs-site-to-config/`）：站点把筛选菜单做成 `<ul data-filter="o"><li data-value="mr">最新</li>…`，参数名就是 `data-filter`、当前值只能从 canonical URL 的 query 读；手写选项表会出现「选项对不上、点不限清不掉、翻页后当前项全错」。正确做法是解析 `.js-filterMenu ul[data-filter]`（跳过无标题/单选项/隐藏组），`adapterLoadUrl` 取每组 `current` 项、空值删参数并删 `page`，不要用 `this.*` 存筛选状态。另附：Pornhub 的 playlist 页首次访问会弹年龄确认（WebView 兜底里点一次「我年满18岁」后 cookie 才齐）。
 
