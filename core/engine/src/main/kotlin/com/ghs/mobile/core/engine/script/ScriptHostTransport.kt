@@ -23,6 +23,20 @@ interface ScriptHostTransport : AutoCloseable {
     /** 发一次请求；返回状态码、头与响应体 */
     fun request(url: String, method: String, headers: Map<String, String>, body: String?): HostResponse
 
+    /**
+     * 取原始响应字节（二进制）：图床密文、切片等不是文本的东西走这里。
+     * 与 [fetchHtml] 同一套代理判定；失败抛异常（脚本里的 try/catch 能捕获）。
+     */
+    fun fetchBytes(url: String, referer: String? = null): ByteArray =
+        throw UnsupportedOperationException("未配置取字节能力：$url")
+
+    /**
+     * 批量取原始字节：列表封面这类「一次要几十张」的场景用，宿主内部并发取回。
+     * 单项失败对应位置为 null，不牵连整批。
+     */
+    fun fetchBytesBatch(urls: List<String>, referer: String? = null): List<ByteArray?> =
+        throw UnsupportedOperationException("未配置批量取字节能力：${urls.size} 个地址")
+
     /** 在无头页面里执行脚本并把结果序列化回来（等价于 executeJs） */
     fun executePage(url: String, code: String, show: Boolean = false): String
 

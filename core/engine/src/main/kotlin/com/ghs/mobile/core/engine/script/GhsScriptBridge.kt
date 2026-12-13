@@ -175,6 +175,31 @@ class GhsScriptBridge(private val engine: ScriptEngine) {
                 append(response.body)
             }
         }
+        // 原始字节通道：图床密文 / 切片这类二进制走 OkHttp（与取页同一套代理判定），
+        // 以 base64 回传；批量版用 \u0001 连接地址与结果，避免依赖 JSON 库
+        engine.setFunction("__getBytes") { args ->
+            java.util.Base64.getEncoder()
+                .encodeToString(transport.fetchBytes(textOf(args.getOrNull(0)), args.getOrNull(1)?.let { textOf(it) }))
+        }
+        engine.setFunction("__getBytesBatch") { args ->
+            val urls = textOf(args.getOrNull(0)).split("\n")
+            val referer = args.getOrNull(1)?.let { textOf(it) }
+            transport.fetchBytesBatch(urls, referer)
+                .joinToString("\n") { it?.let { bytes -> java.util.Base64.getEncoder().encodeToString(bytes) } ?: "" }
+        }
+        // AES-CBC/PKCS5 解密（base64 进、base64 出）：站点 Worker 类加密的通用原语，密钥由配置提供
+        engine.setFunction("__aesCbc") { args ->
+            val data = java.util.Base64.getDecoder().decode(textOf(args.getOrNull(0)))
+            val key = java.util.Base64.getDecoder().decode(textOf(args.getOrNull(1)))
+            val iv = java.util.Base64.getDecoder().decode(textOf(args.getOrNull(2)))
+            val cipher = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding")
+            cipher.init(
+                javax.crypto.Cipher.DECRYPT_MODE,
+                javax.crypto.spec.SecretKeySpec(key, "AES"),
+                javax.crypto.spec.IvParameterSpec(iv),
+            )
+            java.util.Base64.getEncoder().encodeToString(cipher.doFinal(data))
+        }
         engine.setFunction("__executePageEx") { args ->
             // show=true：把取页用的 WebView 显示出来（配置里让用户完成验证/登录）
             transport.executePage(
@@ -312,6 +337,27 @@ class GhsScriptBridge(private val engine: ScriptEngine) {
              */
             globalThis.request_string_get = function (url) {
               return __fetchHtml(String(url == null ? "" : url));
+            };
+            /**
+             * 取原始响应字节（base64 字符串）：图床密文、切片等二进制走这里，
+             * 与 getHtml 同一套代理判定；referer 可选（图床防盗链用）。
+             */
+            globalThis.getBytes = function (url, referer) {
+              return __getBytes(String(url), referer == null ? null : String(referer));
+            };
+            /**
+             * 批量取原始字节：入参地址数组，返回 base64 数组（失败项为 ''）。
+             * 列表封面一次几十张，串行取会撞脚本 10s 超时，批量版由宿主并发取回。
+             */
+            globalThis.getBytesBatch = function (urls, referer) {
+              return __getBytesBatch(urls.join('\n'), referer == null ? null : String(referer)).split('\n');
+            };
+            /**
+             * AES-CBC/PKCS5 解密：三个参数都是 base64 字符串，返回 base64 明文。
+             * 站点把图片/视频字节加密下发时，配置提供密钥与 IV 就能还原。
+             */
+            globalThis.aesCbcDecrypt = function (dataB64, keyB64, ivB64) {
+              return __aesCbc(String(dataB64), String(keyB64), String(ivB64));
             };
             /**
              * 需要「跑过页面脚本」的取页：用无头 WebView 打开页面后取渲染结果。

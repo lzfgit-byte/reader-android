@@ -133,6 +133,24 @@ declare const net: {
 /** 原始文本 GET */
 declare function request_string_get(url: string): Promise<string>
 
+/**
+ * 取原始响应字节（base64 字符串）：图床密文、切片等二进制走这里；
+ * 与 getHtml 同一套代理判定；referer 可选（图床防盗链用）。
+ */
+declare function getBytes(url: string, referer?: string): string
+
+/**
+ * 批量取原始字节：入参地址数组，返回 base64 数组（失败项为 ''）。
+ * 列表封面一次几十张，串行取会撞脚本 10s 超时，批量版由宿主并发取回。
+ */
+declare function getBytesBatch(urls: string[], referer?: string): string[]
+
+/**
+ * AES-CBC/PKCS5 解密：三个参数都是 base64 字符串，返回 base64 明文。
+ * 站点把图片字节加密下发时，配置提供密钥与 IV 就能还原。
+ */
+declare function aesCbcDecrypt(dataB64: string, keyB64: string, ivB64: string): string
+
 /** 稳定哈希：同一输入在任何进程 / 版本下恒定（缓存键与事件 key 依赖它） */
 declare function hashString(input: string): string
 
