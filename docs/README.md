@@ -1,6 +1,6 @@
 > **状态**：approved
-> **版本**：v1.21
-> **最后更新**：2026-12-13
+> **版本**：v1.20
+> **最后更新**：2026-11-24
 > **取代/被取代**：取代同文件 v1.12
 
 # 文档总索引
@@ -53,12 +53,10 @@ docs/
 
 ```
 .dsh/skills/                       # 项目级代理技能
-├── ghs-site-to-config/            # 站点 → 配置
-│   ├── SKILL.md                   # ★ 操作流程（侦察 / 选择器 / 详情类型 / 验证 / 交付）
-│   ├── references/pitfalls.md     # 实战踩坑参考
-│   └── templates/                 # inline 与 manifest 两套骨架（只读）
-└── alien-booster-ads/             # 外星仔加速器刷广告领时长
-    └── SKILL.md                   # ★ 操作流程（广告类型分类 / 触发退出 / 兜底 / 验证）
+└── ghs-site-to-config/            # 站点 → 配置
+    ├── SKILL.md                   # ★ 操作流程（侦察 / 选择器 / 详情类型 / 验证 / 交付）
+    ├── references/pitfalls.md     # 实战踩坑参考
+    └── templates/                 # inline 与 manifest 两套骨架（只读）
 ```
 
 ★ 标记 = 单一事实来源（SSOT），其余文档遇到相关内容只能链接，不得复制。
@@ -98,7 +96,6 @@ docs/
 | [04-engineering/spike-script-runtime.md](04-engineering/spike-script-runtime.md) | Spike 报告：JVM 侧脚本运行时（5 份真实配置可求值、句柄式 `$` 桥接、未验证项） | draft | 2026-10-19 |
 | [04-engineering/postmortem-2026-10-25-challenge-loop.md](04-engineering/postmortem-2026-10-25-challenge-loop.md) | 复盘：人机校验死循环（窗口未加载 / 重载作废验证 / 挑战页被当正文），含取证、修复清单与未解决项 | draft | 2026-10-25 |
 | [../.dsh/skills/ghs-site-to-config/SKILL.md](../.dsh/skills/ghs-site-to-config/SKILL.md) | 代理技能：把一个站点做成动态配置的流程（侦察取证 → 列表/分页/排序选择器 → 详情类型 → 设备验证 → 交付清单），附 17 条实战坑与两套模板 | 工具资产 | 2026-10-25 |
-| [../.dsh/skills/alien-booster-ads/SKILL.md](../.dsh/skills/alien-booster-ads/SKILL.md) | 代理技能：外星仔加速器刷广告领时长流程（adb 控屏、四类广告处理、不安装硬规则、失败重开兜底、逐单截图验证） | 工具资产 | 2026-12-13 |
 
 ## 状态图例
 
@@ -156,4 +153,3 @@ docs/
 | v1.18 | 2026-10-25 | 技能补充第 17 条坑（配置内 `getHtml` 不补全相对地址，`jumpUrl` 必须写成绝对地址）；索引描述同步 |
 | v1.19 | 2026-10-27 | 新增 [ADR-0018](02-architecture/adr/ADR-0018-proxy-per-config-policy.md)（来源级 `isProxy` / `forceProxy`，设备只留开关 + 代理列表），ADR-0009 标 superseded；索引状态同步 |
 | v1.20 | 2026-11-24 | 新增 [ADR-0019](02-architecture/adr/ADR-0019-challenge-in-fetch-window.md)（人机校验在取页窗口内完成、通过后原地读页），ADR-0010 / ADR-0017 标部分取代；索引状态同步 |
-| v1.21 | 2026-12-13 | 新增工具资产 `.dsh/skills/alien-booster-ads/`（外星仔加速器刷广告领时长技能）并登记索引 |
