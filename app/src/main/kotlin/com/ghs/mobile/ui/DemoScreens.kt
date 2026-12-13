@@ -263,6 +263,8 @@ fun DemoApp(
     var logSheetOpen by remember { mutableStateOf(false) }
     // 清除缓存确认框
     var showClearCache by remember { mutableStateOf(false) }
+    // 清空本站历史确认框（历史页顶栏「清空」与抽屉条目共用）
+    var showClearHistory by remember { mutableStateOf(false) }
     var showPageSheet by remember { mutableStateOf(false) }
     // 筛选/排序面板：配置返回的 urlReplace 分组
     var showFilterSheet by remember { mutableStateOf(false) }
@@ -1457,6 +1459,12 @@ fun DemoApp(
                                 Icon(Icons.Default.Search, contentDescription = "搜索")
                             }
                         }
+                        // 清空历史：仅历史页顶栏出现，二次确认后才清（F08）
+                        if (tab == DemoTab.HISTORY && screen !is Screen.Detail) {
+                            TopBarAction(onClick = { showClearHistory = true }) {
+                                Text("清空")
+                            }
+                        }
                     }
                 },
                 navigationIcon = {
@@ -1790,6 +1798,29 @@ fun DemoApp(
         )
     }
 
+    // 清空本站历史：二次确认（不可撤销），只清当前站点
+    if (showClearHistory) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showClearHistory = false },
+            title = { Text("清空浏览历史") },
+            text = { Text("删除当前站点的全部浏览历史？不可恢复。") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        showClearHistory = false
+                        scope.launch {
+                            withContext(Dispatchers.IO) { repository.clearHistory(siteKey) }
+                            refreshLibrary()
+                        }
+                    },
+                ) { Text("清空") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showClearHistory = false }) { Text("取消") }
+            },
+        )
+    }
+
     if (logSheetOpen) {
         ModalBottomSheet(
             onDismissRequest = { logSheetOpen = false },
@@ -2003,10 +2034,8 @@ fun DemoApp(
                         selected = false,
                         onClick = {
                             drawerOpen = false
-                            scope.launch {
-                                withContext(Dispatchers.IO) { repository.clearHistory(siteKey) }
-                                refreshLibrary()
-                            }
+                            // 与历史页顶栏「清空」走同一个二次确认框
+                            showClearHistory = true
                         },
                         icon = { Icon(Icons.Default.Delete, contentDescription = null) },
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
