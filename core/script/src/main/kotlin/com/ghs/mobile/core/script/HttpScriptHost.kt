@@ -57,12 +57,52 @@ class HttpScriptHost(
     /** 取消令牌：每次取消自增；调用方记住自己的代号，只响应之后的取消 */
     private val cancelEpoch = java.util.concurrent.atomic.AtomicLong(0)
 
+    /**
+     * 批量取字节的进度回调（每完成一张调一次，回调线程为并发池线程）。
+     *
+     * 列表封面常在配置里整批取字节再还原，一批几十张、耗时数秒；
+     * UI 需要据此展示确定性进度（已取/总数），而不是只有一个转圈。
+     */
+    @Volatile
+    var batchProgress: ((done: Int, total: Int) -> Unit)? = null
+
     /** 取页窗口是常驻的，同一时刻只允许一个任务占用它 */
     private val fetchLock = java.util.concurrent.locks.ReentrantLock()
 
     /** 取消当前正在等待的取页/求值（不影响之后的调用） */
     fun cancelPending() {
         cancelEpoch.incrementAndGet()
+    }
+
+    /** 批量取字节的并发池：列表封面一次几十张，串行取会撞脚本 10s 超时 */
+    private val bytesPool = java.util.concurrent.Executors.newFixedThreadPool(8)
+
+    override fun fetchBytes(url: String, referer: String?): ByteArray {
+        logProxyDecision(url)
+        val builder = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept-Language", LANGUAGE)
+        if (!referer.isNullOrBlank()) builder.header("Referer", referer)
+        client.newCall(builder.build()).execute().use { response ->
+            if (!response.isSuccessful) throw java.io.IOException("HTTP ${response.code} $url")
+            return response.body?.bytes() ?: ByteArray(0)
+        }
+    }
+
+    override fun fetchBytesBatch(urls: List<String>, referer: String?): List<ByteArray?> {
+        if (urls.isEmpty()) return emptyList()
+        val total = urls.size
+        val done = java.util.concurrent.atomic.AtomicInteger(0)
+        val handler = batchProgress
+        val futures = urls.map { url ->
+            bytesPool.submit<ByteArray?> {
+                val bytes = runCatching { fetchBytes(url, referer) }.getOrNull()
+                handler?.invoke(done.incrementAndGet(), total)
+                bytes
+            }
+        }
+        return futures.map { runCatching { it.get() }.getOrNull() }
     }
 
     init {

@@ -46,6 +46,13 @@ class ReaderHost(
             http.challengeHandler = value
         }
 
+    /** 批量取字节进度透传：宿主并发池逐张回报，UI 据此显示确定性进度 */
+    var batchProgress: ((done: Int, total: Int) -> Unit)?
+        get() = http.batchProgress
+        set(value) {
+            http.batchProgress = value
+        }
+
     /** 用户取消解析：让正在等待的取页尽快退出 */
     fun cancelPending() {
         http.cancelPending()
@@ -71,6 +78,21 @@ class ReaderHost(
 
     override fun executePage(url: String, code: String, show: Boolean): String =
         if (isDemo(url)) "" else http.executePage(url, code, show)
+
+    // 原始字节通道透传：图床密文等二进制也按 demo/真实网络分流
+    override fun fetchBytes(url: String, referer: String?): ByteArray =
+        if (isDemo(url)) ByteArray(0) else http.fetchBytes(url, referer)
+
+    // 批量通道走宿主的并发池：列表封面一次几十张，串行取会把列表刷新拖到数秒以上；
+    // demo 地址不联网，按空字节占位，其余整批交给 http 并发取再按原顺序拼回
+    override fun fetchBytesBatch(urls: List<String>, referer: String?): List<ByteArray?> {
+        val real = urls.filterNot { isDemo(it) }
+        val realBytes = if (real.isEmpty()) emptyList() else http.fetchBytesBatch(real, referer)
+        var cursor = 0
+        return urls.map { url ->
+            if (isDemo(url)) ByteArray(0) else realBytes[cursor++]
+        }
+    }
 
     override fun close() {
         runCatching { http.close() }
@@ -154,6 +176,14 @@ class ReaderSession(
     /** 用户取消解析：让阻塞中的取页尽快退出 */
     fun cancelPending() {
         host.cancelPending()
+    }
+
+    /**
+     * 批量取字节进度回调（配置整批取封面等场景）：回调在并发池线程，调用方自行切线程。
+     * 传 null 清除。
+     */
+    fun onBatchProgress(handler: ((done: Int, total: Int) -> Unit)?) {
+        host.batchProgress = handler
     }
 
     fun page(): Page = pageFrom(homeUrl)

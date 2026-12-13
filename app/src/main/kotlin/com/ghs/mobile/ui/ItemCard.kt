@@ -2,6 +2,7 @@ package com.ghs.mobile.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,9 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
@@ -51,16 +50,20 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import coil.request.ImageRequest
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
 
 /**
  * 条目卡片。
  *
- * 两种排布共用同一个组件：
- * - [ItemCardLayout.GRID]：封面在上、标题/星标在下（多列时使用）
- * - [ItemCardLayout.LIST]：缩略图在左、文字在右（单列时使用）
+ * 单列/双列共用同一种卡片（封面在上、标题/星标在下）：
+ * [ItemCardLayout.GRID] 双列（封面裁切铺满）、[ItemCardLayout.LIST] 单列一行一个等比放大
+ * 且封面不裁切（Fit 整张显示）；卡片样式不随列数变，列数只决定网格列数与封面裁切与否。
+ *
+ * [onLongPress] 非空时长按弹放大预览（[ItemPreviewDialog]）；为空时长按无动作。
  */
 enum class ItemCardLayout { GRID, LIST }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ItemCard(
     item: Item,
@@ -70,13 +73,12 @@ fun ItemCard(
     onClick: () -> Unit,
     onToggleCollect: () -> Unit,
     subtitleOverride: String? = null,
+    onLongPress: (() -> Unit)? = null,
 ) {
-    when (layout) {
-        ItemCardLayout.GRID -> GridCard(item, progress, collected, subtitleOverride, onClick, onToggleCollect)
-        ItemCardLayout.LIST -> ListCard(item, progress, collected, subtitleOverride, onClick, onToggleCollect)
-    }
+    GridCard(item, progress, collected, subtitleOverride, onClick, onToggleCollect, onLongPress, layout)
 }
 
+@androidx.compose.foundation.ExperimentalFoundationApi
 @Composable
 private fun GridCard(
     item: Item,
@@ -85,17 +87,28 @@ private fun GridCard(
     subtitleOverride: String?,
     onClick: () -> Unit,
     onToggleCollect: () -> Unit,
+    onLongPress: (() -> Unit)?,
+    layout: ItemCardLayout,
 ) {
     Card(
-        onClick = onClick,
+        // 点击与长按共用一个手势检测器：Card 的 onClick 单独挂会和长按互相吞事件
+        modifier = Modifier.combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongPress ?: {},
+        ),
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
         Column {
-            // 图片贴边铺满：核心是让封面尽量大
+            // 图片贴边铺满：核心是让封面尽量大；
+            // 单列一行一个、宽度大，裁切损失明显，改为不裁切（Fit 整张图显示，比例不合留白边）
             Box {
-                Cover(item, Modifier.fillMaxWidth().aspectRatio(4f / 3f))
+                Cover(
+                    item,
+                    Modifier.fillMaxWidth().aspectRatio(4f / 3f),
+                    if (layout == ItemCardLayout.LIST) ContentScale.Fit else ContentScale.Crop,
+                )
                 // 配置返回的 tag 悬浮在封面左上角
                 if (item.tags.isNotEmpty()) {
                     Row(
@@ -148,64 +161,9 @@ private fun GridCard(
     }
 }
 
-@Composable
-private fun ListCard(
-    item: Item,
-    progress: ReadingProgress?,
-    collected: Boolean,
-    subtitleOverride: String?,
-    onClick: () -> Unit,
-    onToggleCollect: () -> Unit,
-) {
-    Card(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-    ) {
-        Row(modifier = Modifier.fillMaxWidth().height(112.dp)) {
-            Cover(item, Modifier.width(150.dp).fillMaxSize())
-            Column(
-                modifier = Modifier.weight(1f).padding(start = 12.dp, top = 10.dp, bottom = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    item.title,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF1A1A1A),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.basicMarquee(),
-                )
-                if (subtitleOverride != null) {
-                    Text(
-                        subtitleOverride,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item.tags.take(2).forEach { tag ->
-                        Text(
-                            tag.title,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier
-                                .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(4.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-            }
-            StarToggle(collected = collected, onToggle = onToggleCollect)
-        }
-    }
-}
-
 /** 封面：有地址就真实加载，失败时给出「重新加载」 */
 @Composable
-private fun Cover(item: Item, modifier: Modifier) {
+private fun Cover(item: Item, modifier: Modifier, contentScale: ContentScale = ContentScale.Crop) {
     val cover = item.coverImg
     if (cover.isEmpty()) {
         CoverPlaceholder(item.title, modifier = modifier)
@@ -221,7 +179,7 @@ private fun Cover(item: Item, modifier: Modifier) {
                 .build(),
             contentDescription = item.title,
             modifier = modifier,
-            contentScale = ContentScale.Crop,
+            contentScale = contentScale,
             loading = { Box(modifier) { CoverPlaceholder(item.title, modifier = Modifier.fillMaxSize()) } },
             error = {
                 Box(modifier) {
@@ -330,6 +288,32 @@ fun describeProgress(progress: ReadingProgress): String = when (progress.kind) {
             "${progress.chapterCount.coerceAtLeast(1)} 页"
 
     ReaderKind.VIDEO -> "上次看到 ${progress.percent.toInt()}%"
+}
+
+/**
+ * 长按放大预览（F02）：把卡片放大弹出来看封面与完整标题，
+ * 保留卡片本身的白底圆角阴影；点卡片或点外面关闭。
+ */
+@Composable
+fun ItemPreviewDialog(item: Item, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            onClick = onDismiss,
+            shape = RoundedCornerShape(10.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            modifier = Modifier.fillMaxWidth(0.86f),
+        ) {
+            // 预览里不裁切：整张图按完整比例放进 4:3 框（Fit），标题也不截断
+            Cover(item, Modifier.fillMaxWidth().aspectRatio(4f / 3f), ContentScale.Fit)
+            Text(
+                item.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFF1A1A1A),
+                modifier = Modifier.padding(10.dp),
+            )
+        }
+    }
 }
 
 /** 空态占位（收藏/历史为空时） */

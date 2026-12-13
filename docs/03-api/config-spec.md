@@ -1,6 +1,6 @@
 > **状态**：draft
-> **版本**：v1.17
-> **最后更新**：2026-10-27
+> **版本**：v1.18
+> **最后更新**：2026-12-13
 > **取代/被取代**：取代同文件 v1.10
 
 # 配置规范（Config Unit）
@@ -157,7 +157,7 @@ my-source/
 
 | 值 | 效果 |
 |---|---|
-| `标签` | 首页顶栏显示标签图标，点开是「选择标签」抽屉（`getTags` 没返回标签时不渲染该图标） |
+| `标签` | 首页右下角显示悬浮标签按钮（刷新悬浮按钮上方），点开是「选择标签」抽屉（`getTags` 没返回标签时不渲染该按钮） |
 | `收藏` | 显示收藏 Tab |
 | `历史` | 显示历史 Tab |
 | `过滤选项` | 显示排序/筛选面板 |
@@ -381,6 +381,9 @@ my-source/
 | `getHtmlWithProcess` | `(url) => Promise<string>` | 同上，进度另经 `ProgressMsgUtil` 上报 |
 | `net.request` | `(options) => Promise<{status, headers, body}>` | 通用请求：`url` / `method` / `headers` / `body`（字符串或对象）；**仅允许与 `homeUrl` 同源** |
 | `request_string_get` | `(url) => Promise<string>` | 原始文本 GET |
+| `getBytes` | `(url, referer?) => string` | 取原始响应字节（base64）：图床密文、切片等二进制走这里；与取页同一套代理判定；referer 可选（图床防盗链用） |
+| `getBytesBatch` | `(urls, referer?) => string[]` | 批量取原始字节（base64 数组，失败项 `''`）；宿主内部并发取回，列表封面一次几十张用 |
+| `aesCbcDecrypt` | `(dataB64, keyB64, ivB64) => string` | AES-CBC/PKCS5 解密（base64 进、base64 出）：站点把图片字节加密下发时的通用原语，密钥/IV 由配置提供 |
 | `hashString` | `(input) => string` | 稳定哈希：同一输入在任何进程与版本下恒定（缓存键与事件 key 依赖它） |
 | `helpElAttr` | `(el, name) => string` | 取属性；空值返回 `''` 而非 `undefined` |
 | `helpElText` | `(el) => string` | 取文本；空值返回 `''` |
@@ -664,3 +667,5 @@ Web 管理界面的源码编辑器（Monaco）通过注入一份 `config-api.d.t
 | v1.15 | 2026-10-27 | §3.4 `标签` 行的效果改为「首页顶栏标签图标 + 选择标签抽屉（无标签不渲染）」——入口不再占底栏 Tab，配置语义本身未变 |
 | v1.16 | 2026-10-27 | §3.1 新增 `isProxy`（默认 true，仅显式 false 直连）与 `forceProxy`（命中即代理，优先于 isProxy）；设备侧代理设置相应简化为总开关 + 代理列表（见设计文档 §5.22 / §8.13、ADR-0018） |
 | v1.17 | 2026-10-27 | §3.2 `inputWidth` 注明当前 App 的搜索入口是顶栏放大镜 + 居中搜索弹窗，首页不再有内联搜索框，该字段保留兼容但不影响布局 |
+| v1.18 | 2026-12-13 | §8 新增 `getBytes` / `getBytesBatch` / `aesCbcDecrypt`：沙箱取原始字节与 AES-CBC 解密原语，配置侧即可还原「加密图床」类站点的封面与插图；d.ts 同步（`pnpm check:dts`） |
+| v1.19 | 2026-12-13 | §3.4 `标签` 行：入口从首页顶栏图标改为**右下角悬浮标签按钮**（刷新悬浮按钮上方），不渲染语义不变 |

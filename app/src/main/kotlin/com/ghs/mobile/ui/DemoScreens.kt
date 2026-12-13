@@ -26,6 +26,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -126,6 +127,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.filled.Clear
 import kotlinx.coroutines.delay
@@ -266,6 +269,12 @@ fun DemoApp(
     var filterLoading by remember { mutableStateOf(false) }
     // 首页刷新中：FAB 转圈 + 列表上加遮罩
     var refreshing by remember { mutableStateOf(false) }
+    // 刷新遮罩里的确定性进度：配置整批取封面字节时引擎逐张回报（已取/总数）；null 表示还没有批次进度
+    var coverProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    // 进度回调来自取字节并发池线程：统一跳回主线程改 Compose 状态
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    // 长按卡片弹放大预览（F02）：当前弹出的条目；null 表示没弹
+    var previewItem by remember { mutableStateOf<Item?>(null) }
     // 详情解析失败的原因：info == null 既可能是"还在解析"，也可能是"失败了"
     var detailError by remember { mutableStateOf<String?>(null) }
     // 详情解析任务：允许手动取消，并统计已用时间
@@ -498,6 +507,7 @@ fun DemoApp(
         val active = session ?: return
         if (refreshing) return
         refreshing = true
+        coverProgress = null
         // 先切回首页再看 loading：遮罩盖在旧列表上，视觉上比"停在标签页等"更连贯
         tab = DemoTab.HOME
         scope.launch {
@@ -511,6 +521,7 @@ fun DemoApp(
                 // 换了一批内容：从顶部开始看
                 resetListScroll()
             }
+            coverProgress = null
             refreshing = false
         }
     }
@@ -521,6 +532,7 @@ fun DemoApp(
         val active = session ?: return
         val url = currentListUrl ?: active.homeUrl
         refreshing = true
+        coverProgress = null
         // 手动刷新：作废 HTML 缓存（图片缓存保留）
         ImageCache.clearHtml()
         scope.launch {
@@ -533,6 +545,7 @@ fun DemoApp(
                 // 刷新等于重看第一页：回到顶部
                 resetListScroll()
             }
+            coverProgress = null
             refreshing = false
         }
     }
@@ -690,6 +703,10 @@ fun DemoApp(
         }
 
         session = created
+        // 封面批量取字节的进度接到刷新遮罩上（F02）：一批几十张耗时数秒，展示已取/总数
+        created.onBatchProgress { done, total ->
+            mainHandler.post { coverProgress = done to total }
+        }
         // 当前来源的代理策略：配置的 isProxy / forceProxy 决定这个站点的请求走不走代理
         com.ghs.mobile.settings.SiteProxyPolicy.apply(created.isProxy, created.forceProxy)
         android.util.Log.i(
@@ -1410,14 +1427,7 @@ fun DemoApp(
                                 Text(if (filterLoading) "筛选中…" else "筛选")
                             }
                         }
-                        // 标签：配置的 getTags 有内容才渲染（缺失的入口不渲染，不置灰）
-                        if (tab == DemoTab.HOME && tagCache.isNotEmpty() &&
-                            (screen is Screen.List || screen is Screen.SearchResults)
-                        ) {
-                            IconButton(onClick = { showTagSheet = true }) {
-                                Icon(Icons.Default.LocalOffer, contentDescription = "标签")
-                            }
-                        }
+                        // 标签入口移到右下角悬浮刷新按钮上方（F10）：顶栏不再放标签图标
                         // 页码：点开选页
                         if (tab == DemoTab.HOME && (screen is Screen.List || screen is Screen.SearchResults)) {
                             val pages = ((screen as? Screen.List)?.page
@@ -1465,20 +1475,40 @@ fun DemoApp(
                 },
             )
         },
-        // 首页刷新按钮放在 Scaffold 槽里，保证在内容之上可点
+        // 首页刷新按钮放在 Scaffold 槽里，保证在内容之上可点；
+        // 标签入口（F10）悬浮在它上方：两者同列、右对齐
         floatingActionButton = {
-            if (tab == DemoTab.HOME && screen is Screen.List) {
-                FloatingActionButton(
-                    onClick = { refreshCurrent() },
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+            val showRefresh = tab == DemoTab.HOME && screen is Screen.List
+            val showTag = tab == DemoTab.HOME && tagCache.isNotEmpty() &&
+                (screen is Screen.List || screen is Screen.SearchResults)
+            if (showRefresh || showTag) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (refreshing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        Icon(Icons.Default.Refresh, contentDescription = "刷新")
+                    // 标签：配置的 getTags 有内容才渲染（缺失的入口不渲染，不置灰）
+                    if (showTag) {
+                        FloatingActionButton(
+                            onClick = { showTagSheet = true },
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Icon(Icons.Default.LocalOffer, contentDescription = "标签")
+                        }
+                    }
+                    if (showRefresh) {
+                        FloatingActionButton(
+                            onClick = { refreshCurrent() },
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            if (refreshing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Icon(Icons.Default.Refresh, contentDescription = "刷新")
+                            }
+                        }
                     }
                 }
             }
@@ -1642,6 +1672,7 @@ fun DemoApp(
                         },
                         onToggleCollect = { item -> toggleCollect(item) },
                         onLoadMore = { loadMore() },
+                        onPreview = { previewItem = it },
                     )
                 }
 
@@ -1664,6 +1695,7 @@ fun DemoApp(
                         },
                         onToggleCollect = { item -> toggleCollect(item) },
                         onLoadMore = { loadMore() },
+                        onPreview = { previewItem = it },
                     )
                 }
 
@@ -1695,14 +1727,32 @@ fun DemoApp(
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
-                    Text(
-                        "正在加载…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 12.dp),
-                    )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth(0.66f),
+                ) {
+                    val progress = coverProgress
+                    if (progress != null) {
+                        // 批量取封面字节进行中：确定性进度条 + 已取/总数
+                        LinearProgressIndicator(
+                            progress = { progress.first.toFloat() / progress.second.toFloat() },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            "正在加载封面 ${progress.first}/${progress.second}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 12.dp),
+                        )
+                    } else {
+                        CircularProgressIndicator()
+                        Text(
+                            "正在加载…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 12.dp),
+                        )
+                    }
                 }
             }
         }
@@ -2040,6 +2090,10 @@ fun DemoApp(
     }
     // 搜索中的 loading 弹窗：模态、不可取消，避免重复提交
     if (searching) SearchLoadingDialog(searchKeyword)
+    // 长按放大预览（F02）：点卡片或点外面关闭
+    previewItem?.let { item ->
+        ItemPreviewDialog(item, onDismiss = { previewItem = null })
+    }
 
     // 站点抽屉：标题 + 搜索 + 两列站点卡片，当前打勾
     if (showSiteSheet) {
@@ -2211,11 +2265,13 @@ private fun ListScreen(
     onOpen: (Item) -> Unit,
     onToggleCollect: (Item) -> Unit,
     onLoadMore: () -> Unit,
+    onPreview: (Item) -> Unit,
     gridState: LazyGridState = rememberLazyGridState(),
     scrollReset: Int = 0,
     onScrollResetApplied: () -> Unit = {},
 ) {
     val columns = if (layout == ItemCardLayout.LIST) 1 else 2
+    val haptics = LocalHapticFeedback.current
 
     // 列表被换掉（标签 / 页码 / 刷新 / 筛选 / 换站点）后回到顶部。
     // 只是从详情、播放器返回时不换页，滚动位置保持原样。
@@ -2261,6 +2317,10 @@ private fun ListScreen(
                     layout = layout,
                     onClick = { onOpen(item) },
                     onToggleCollect = { onToggleCollect(item) },
+                    onLongPress = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onPreview(item)
+                    },
                 )
             }
             item {
