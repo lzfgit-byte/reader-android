@@ -551,6 +551,15 @@ fun DemoApp(
             refreshing = false
         }
     }
+    // F31：启动弹窗里切换 / 新增代理成功后重试当前列表——首页停在「用旧代理取页失败」
+    // 的解析失败页时，规则换了要自动复活，不该让用户再手动点一次重试
+    LaunchedEffect(Unit) {
+        com.ghs.mobile.settings.ProxyReloadHub.signal.collect { tick ->
+            if (tick > 0 && (screen is Screen.Failed || screen is Screen.List)) {
+                refreshCurrent()
+            }
+        }
+    }
     /**
      * 应用筛选/排序：把新选择交给配置的 `adapterLoadUrl` 得到最终地址，再重新取页。
      *

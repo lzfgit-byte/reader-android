@@ -109,8 +109,8 @@ class ProxyStore(private val repository: LocalRepository) {
         }
     }
 
-    /** `host:port` / `http://host:port` 统一成 `http://host:port` */
-    private fun normalizeUrl(raw: String): String? {
+    /** `host:port` / `http://host:port` 统一成 `http://host:port`；非法返回 null（启动校验也用它规范化候选地址） */
+    fun normalizeUrl(raw: String): String? {
         val text = raw.trim()
         if (text.isEmpty()) return null
         val withScheme = if (text.contains("://")) text else "http://$text"

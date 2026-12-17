@@ -35,6 +35,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.ghs.mobile.core.data.SettingScope
+import com.ghs.mobile.core.engine.proxy.ProxyRules
+import com.ghs.mobile.settings.ProxyProbe
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 入口：主界面 / 引擎自检 / 设置三个页面。
@@ -51,6 +56,23 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Page { MAIN, PROBE, APPEARANCE, WEB, PROXY, READING, BACKUP, BROWSER }
+
+/**
+ * 当前来源的首页地址（F31 启动代理校验的探测目标）。
+ *
+ * 与主界面选站同一套规则：`currentConfig` 优先、否则第一条启用的配置；
+ * 地址从配置源码的 `homeUrl` 字段提取——探测目标由配置给，代码不内置测试地址。
+ * 取不到（没有配置 / 配置没写 homeUrl）返回 null，调用方跳过校验。
+ */
+private suspend fun currentSourceHomeUrl(): String? = withContext(Dispatchers.IO) {
+    val app = GhsApp.instance
+    val all = app.configs.list()
+    val savedKey = app.repository.settings(SettingScope.PREFS)["currentConfig"]
+    val picked = all.firstOrNull { it.key == savedKey && it.enabled } ?: all.firstOrNull { it.enabled }
+    val source = picked?.source ?: return@withContext null
+    Regex("""\bhomeUrl\s*:\s*['"]([^'"]+)['"]""").find(source)?.groupValues?.get(1)
+        ?.trim()?.takeIf { it.isNotEmpty() }
+}
 
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -80,10 +102,28 @@ private fun AppRoot() {
         }
     }
 
+    // F31 启动代理校验：校验失败后记下不可用的代理地址，非 null 即弹切换弹窗
+    var proxyCheckFail by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(Unit) {
         store.load()
         proxyStore.load()
         webAdmin.load()
+        // F31：启动后校验一次生效代理——只在总开关打开且端点完整时校验；
+        // 探测目标 = 当前来源 homeUrl（配置给），经代理拿到任何 HTTP 响应都算代理可用。
+        val rules = proxyStore.rules.value
+        val endpoint = rules.endpoint?.takeIf { it.isConfigured }
+        if (rules.enabled && endpoint != null) {
+            val target = currentSourceHomeUrl()
+            if (target != null) {
+                val ok = ProxyProbe.reachable(endpoint, target)
+                android.util.Log.i(
+                    "GHS",
+                    "proxy check http://${endpoint.authority} via $target -> ${if (ok) "ok" else "unavailable"}",
+                )
+                if (!ok) proxyCheckFail = "http://${endpoint.authority}"
+            }
+        }
     }
 
     val dark = when (settings.theme) {
@@ -211,10 +251,49 @@ private fun AppRoot() {
                         )
                     }
                 }
+                // F31：启动代理校验失败 → 弹出切换弹窗（切换 / 新增都先校验，通过才落库生效）
+                proxyCheckFail?.let { failedEndpoint ->
+                    com.ghs.mobile.ui.ProxyUnavailableDialog(
+                        failedEndpoint = failedEndpoint,
+                        candidates = proxyState.entries.filter { it.id != proxyState.active?.id },
+                        onSwitch = { entry ->
+                            val candidate = ProxyRules.parseEndpoint(entry.url)
+                            val target = currentSourceHomeUrl()
+                            if (candidate == null || target == null) {
+                                false
+                            } else if (ProxyProbe.reachable(candidate, target)) {
+                                applyProxyChange { proxyStore.select(entry.id) }
+                                android.util.Log.i("GHS", "proxy switched to ${entry.url}")
+                                com.ghs.mobile.settings.ProxyReloadHub.fire()
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                        onAdd = { raw ->
+                            val normalized = proxyStore.normalizeUrl(raw)
+                            if (normalized == null) {
+                                "地址不合法：填 host:port"
+                            } else {
+                                val candidate = ProxyRules.parseEndpoint(normalized)
+                                val target = currentSourceHomeUrl()
+                                when {
+                                    candidate == null -> "地址不合法：填 host:port"
+                                    target == null -> "无法校验：当前来源没有首页地址"
+                                    !ProxyProbe.reachable(candidate, target) -> "这个代理连不上"
+                                    else -> {
+                                        applyProxyChange { proxyStore.add(normalized) }
+                                        android.util.Log.i("GHS", "proxy added and switched to $normalized")
+                                        com.ghs.mobile.settings.ProxyReloadHub.fire()
+                                        null
+                                    }
+                                }
+                            }
+                        },
+                        onClose = { proxyCheckFail = null },
+                    )
+                }
             }
         }
     }
 }
-
-
-
