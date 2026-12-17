@@ -1,6 +1,6 @@
 > **状态**：draft
-> **版本**：v3.7
-> **最后更新**：2026-10-27
+> **版本**：v3.8
+> **最后更新**：2026-12-17
 > **取代/被取代**：取代同文件 v3.3
 
 # 本地构建与验证
@@ -84,6 +84,18 @@ $env:ANDROID_USER_HOME = "$tc\android-home"   # 让 sdkmanager 不写 %USERPROFI
 | 不动的场景 | 单测、lint、IDE 同步（没有打包任务）不改版本号，避免「随手同步一下就跳版本」 |
 | 展示 | `/api/meta` 的 `appVersion` 与关于信息取 `BuildConfig.VERSION_NAME`，不再手写常量 |
 
+
+### 2.3 release 打包与产物交付
+
+**交付给用户的 APK 一律用 release 变体**；debug 包只用于真机验证，不交付。
+
+| 项 | 约定 |
+|---|---|
+| 构建 | `:app:assembleRelease` → `app/build/outputs/apk/release/app-release-unsigned.apk` |
+| 签名 | 工程**没有 release keystore**：zipalign 后用 apksigner 以工程现成的 debug 密钥（`.toolchain/android-home/.android/debug.keystore`，alias `androiddebugkey`、密码 `android`）签名——与 debug 包同一把钥匙，设备上可覆盖安装 debug 包；**每次交付都要披露「debug 密钥签名」**，真 release 签名需先建 keystore 再签 |
+| 产物 | 拷到 `Downloads\reader-<versionName>-release.apk`，校验 SHA256 与签名产物一致；`aapt dump badging` 核对包内版本 |
+| 版本号 | release 打包同样自增 `version.properties`（见 §2.2） |
+| 签名环境 | 沙箱里 JVM 子进程写不了系统 Temp 与 Downloads：apksigner 先签进工作区路径，再用 PowerShell 拷贝；`JAVA_TOOL_OPTIONS` 带 `-Djava.io.tmpdir` 指到工作区内（与 §3 的 GraalJS 坑同一原因） |
 
 ---
 
@@ -418,3 +430,4 @@ App 读取的是 `filesDir/configs/` 下的配置（浏览器编辑后落盘的�
 | v3.5 | 2026-10-21 | §3.w 补代理慢页面的超时与重试策略；图片详情直达阅读器 |
 | v3.6 | 2026-10-27 | 新增 §2.2「显示名与版本号」：显示名 Reader（包名不变）、版本号由 `version.properties` 在每次打包时自增、`/api/meta` 取 `BuildConfig.VERSION_NAME` |
 | v3.7 | 2026-10-27 | §6 演示清单同步搜索交互：顶栏放大镜 → 搜索弹窗（右下角提交）→ 搜索中 loading 弹窗 |
+| v3.8 | 2026-12-17 | 新增 §2.3「release 打包与产物交付」：交付 APK 一律 release 变体（assembleRelease + debug 密钥签名并披露）、拷 Downloads 校验 SHA256 与 aapt 版本；debug 包只用于真机验证不交付 |
