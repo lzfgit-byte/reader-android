@@ -29,13 +29,14 @@ import kotlinx.coroutines.launch
 /**
  * 启动代理校验失败时弹出的切换弹窗（F31）。
  *
- * 三个出口：
+ * 出口：
  * - **切换到其他已存代理**：先校验，通过才落库生效并关闭弹窗；失败在该条上标「校验失败」，弹窗保持打开；
  * - **添加新代理**：先校验，通过才添加并生效、关闭弹窗；失败在输入框下方显示错误；
- * - **跳过**：关闭弹窗（本次会话不再弹；下次冷启动重新校验）。
+ * - **取消**（或点弹窗外 / 返回键）：关闭弹窗；本次会话不再弹，下次冷启动重新校验。
+ *   不再提供「跳过」按钮——关闭只是关掉弹窗，不是「容忍坏代理继续用」的开关。
  *
  * 校验与落库逻辑都在调用方（MainActivity 的 `ProxyStore` + 缓存/WebView 副作用），
- * 本组件只管展示与忙碌 / 错误状态。返回键 = 跳过。
+ * 本组件只管展示与忙碌 / 错误状态。
  *
  * @param failedEndpoint 校验失败的代理地址（展示用，如 `http://192.168.31.245:10808`）
  * @param candidates 其他已保存的代理（不含当前生效那条）
@@ -179,7 +180,7 @@ fun ProxyUnavailableDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onClose, enabled = !busy) { Text("跳过") }
+            TextButton(onClick = onClose, enabled = !busy) { Text("取消") }
         },
     )
 }

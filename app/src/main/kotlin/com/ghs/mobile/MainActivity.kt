@@ -57,21 +57,30 @@ class MainActivity : ComponentActivity() {
 
 private enum class Page { MAIN, PROBE, APPEARANCE, WEB, PROXY, READING, BACKUP, BROWSER }
 
+/** 当前来源的静态信息：首页地址 + 是否真的走代理（配置 `isProxy` / `forceProxy`） */
+private data class SourceProbe(val homeUrl: String?, val usesProxy: Boolean)
+
 /**
- * 当前来源的首页地址（F31 启动代理校验的探测目标）。
+ * 当前来源的静态信息（F31 启动代理校验用）。
  *
  * 与主界面选站同一套规则：`currentConfig` 优先、否则第一条启用的配置；
- * 地址从配置源码的 `homeUrl` 字段提取——探测目标由配置给，代码不内置测试地址。
- * 取不到（没有配置 / 配置没写 homeUrl）返回 null，调用方跳过校验。
+ * 首页地址从配置源码的 `homeUrl` 提取——探测目标由配置给，代码不内置测试地址。
+ * `usesProxy`：`isProxy` 默认 true（只有显式 false 才算直连）；`forceProxy` 非空
+ * 表示仍有地址强制走代理——两者都没有时这个站点完全不经过设备代理，校验无意义。
  */
-private suspend fun currentSourceHomeUrl(): String? = withContext(Dispatchers.IO) {
+private suspend fun currentSourceProbe(): SourceProbe = withContext(Dispatchers.IO) {
     val app = GhsApp.instance
     val all = app.configs.list()
     val savedKey = app.repository.settings(SettingScope.PREFS)["currentConfig"]
     val picked = all.firstOrNull { it.key == savedKey && it.enabled } ?: all.firstOrNull { it.enabled }
-    val source = picked?.source ?: return@withContext null
-    Regex("""\bhomeUrl\s*:\s*['"]([^'"]+)['"]""").find(source)?.groupValues?.get(1)
+    val source = picked?.source ?: return@withContext SourceProbe(null, false)
+    val homeUrl = Regex("""\bhomeUrl\s*:\s*['"]([^'"]+)['"]""").find(source)?.groupValues?.get(1)
         ?.trim()?.takeIf { it.isNotEmpty() }
+    val isProxy = Regex("""\bisProxy\s*:\s*(true|false)""").find(source)?.groupValues?.get(1)
+        ?.toBooleanStrictOrNull() ?: true
+    val forceProxy = Regex("""\bforceProxy\s*:\s*\[([^\]]*)\]""").find(source)?.groupValues?.get(1)
+        ?.trim().orEmpty()
+    SourceProbe(homeUrl, isProxy || forceProxy.isNotEmpty())
 }
 
 @Composable
@@ -110,19 +119,19 @@ private fun AppRoot() {
         proxyStore.load()
         webAdmin.load()
         // F31：启动后校验一次生效代理——只在总开关打开且端点完整时校验；
-        // 探测目标 = 当前来源 homeUrl（配置给），经代理拿到任何 HTTP 响应都算代理可用。
+        // 探测目标 = 当前来源 homeUrl（配置给），经代理拿到任何 HTTP 响应都算代理可用；
+        // 门禁：当前来源完全直连（isProxy: false 且无 forceProxy）时不校验、不弹窗。
         val rules = proxyStore.rules.value
         val endpoint = rules.endpoint?.takeIf { it.isConfigured }
-        if (rules.enabled && endpoint != null) {
-            val target = currentSourceHomeUrl()
-            if (target != null) {
-                val ok = ProxyProbe.reachable(endpoint, target)
-                android.util.Log.i(
-                    "GHS",
-                    "proxy check http://${endpoint.authority} via $target -> ${if (ok) "ok" else "unavailable"}",
-                )
-                if (!ok) proxyCheckFail = "http://${endpoint.authority}"
-            }
+        val probe = currentSourceProbe()
+        if (rules.enabled && endpoint != null && probe.usesProxy && probe.homeUrl != null) {
+            val target = probe.homeUrl
+            val ok = ProxyProbe.reachable(endpoint, target)
+            android.util.Log.i(
+                "GHS",
+                "proxy check http://${endpoint.authority} via $target -> ${if (ok) "ok" else "unavailable"}",
+            )
+            if (!ok) proxyCheckFail = "http://${endpoint.authority}"
         }
     }
 
@@ -258,7 +267,7 @@ private fun AppRoot() {
                         candidates = proxyState.entries.filter { it.id != proxyState.active?.id },
                         onSwitch = { entry ->
                             val candidate = ProxyRules.parseEndpoint(entry.url)
-                            val target = currentSourceHomeUrl()
+                            val target = currentSourceProbe().homeUrl
                             if (candidate == null || target == null) {
                                 false
                             } else if (ProxyProbe.reachable(candidate, target)) {
@@ -276,7 +285,7 @@ private fun AppRoot() {
                                 "地址不合法：填 host:port"
                             } else {
                                 val candidate = ProxyRules.parseEndpoint(normalized)
-                                val target = currentSourceHomeUrl()
+                                val target = currentSourceProbe().homeUrl
                                 when {
                                     candidate == null -> "地址不合法：填 host:port"
                                     target == null -> "无法校验：当前来源没有首页地址"

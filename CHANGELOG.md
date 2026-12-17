@@ -38,6 +38,8 @@
 
 ### Changed
 
+- **启动代理校验范围调整（F31）**：启动弹窗与校验门禁两处变化——① 弹窗去掉「跳过」按钮，改「**取消**」（点弹窗外 / 返回键同效关闭；关闭只是关掉弹窗，不携带「容忍坏代理继续用」的语义）；② 启动校验加**来源门禁**：当前来源是完全直连站点（配置 `isProxy: false` 且 `forceProxy` 为空）时**不校验、不弹窗**——这个站点的请求根本不经过设备代理，校验它没有意义；`forceProxy` 非空表示仍有地址强制走代理，照常校验。门禁只管启动校验，代理页手动切换不受影响。实现：`MainActivity` 的 `currentSourceProbe()` 与 `homeUrl` 一起读配置的 `isProxy` / `forceProxy`（选站规则与主界面一致），校验条件加 `probe.usesProxy`；`ProxyUnavailableDialog` 的关闭按钮由「跳过」改「取消」。设计文档 §5.25（v6.44）、功能登记表 F31（v0.42）、[ui-implementation](docs/02-architecture/ui-implementation.md) §5 / §6（v1.36）同步。验证（真机 LENOVO TB320FC，APK 0.1.67）：死代理 `http://192.168.31.245:1` 生效、当前来源 JComic（走代理）→ 弹窗出现，dump 里有「取消」无「跳过」（[f31a-cancel](tmp/f31a-cancel.png)），返回键关闭弹窗；把当前来源切到完全直连的 MYCOMIC（`isProxy: false`、无 `forceProxy`）重启 → **日志无 proxy check 行、无弹窗**（[f31b-direct](tmp/f31b-direct.png)；该页取页失败发生在直连链路上——日志 `proxy mycomic.com:443 -> 直连` 后 `connection closed`，与代理校验无关，该站点本就声明直连）。验证后设备清理回单条可用代理、当前来源 JComic、输入法恢复原状。
+
 - **单列封面不裁切（F02）**：单列卡片封面改 `ContentScale.Fit` 整张图完整显示（比例不合留白边），不再裁切铺满；双列维持裁切。design.md §5.2（v6.41）同步。
 
 - **单列改为同卡片等比放大（F02）**：单列不再换"左图右文"横向卡片——单列/双列共用同一封面卡片样式，单列一行一个、卡片等比放大（更宽、封面更大）；删掉 `ListCard` 横向形态，`ItemCard` 不再收列数参数（列数只影响网格列数）。design.md §5.2（v6.40）、build.md 列表形态行同步。
