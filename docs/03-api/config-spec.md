@@ -1,6 +1,6 @@
 > **状态**：draft
-> **版本**：v1.18
-> **最后更新**：2026-12-13
+> **版本**：v1.20
+> **最后更新**：2026-12-19
 > **取代/被取代**：取代同文件 v1.10
 
 # 配置规范（Config Unit）
@@ -196,7 +196,7 @@ my-source/
 | `getTags` | `($) => Tag[]` | 同一次列表页载入 | 标签数组，可返回 `[]` |
 | `getUrlReplace` | `($) => UrlReplace[]` | 同一次列表页载入 | 排序/筛选分组，可返回 `[]` |
 | `getDetailInfo` | `(item, cheerio) => Promise<DetailInfo \| null>` | 用户点击条目 | 详情；返回 `null` 表示"不支持该类型"，UI 提示后返回 |
-| `adapterLoadUrl` | `(url, urlReplaces) => string` | 翻页/排序 | 最终请求地址 |
+| `adapterLoadUrl` | `(url, urlReplaces) => string` | 排序/筛选切换 | 最终请求地址（回第 1 页由配置在此复位） |
 | `adapterSearchUrl` | `(keyword) => string` | 用户提交搜索 | 搜索结果页地址 |
 
 ### 4.1.1 调用约定
@@ -207,6 +207,7 @@ my-source/
 4. **顺序与副作用**：`getItems`/`getPagination`/`getTags`/`getUrlReplace` 在一次载入中**依次**调用，共享同一个 `$`；不要依赖它们之间的隐式全局变量（并行/重入时不可靠）。
 5. **允许自定义成员**：配置对象除 7 个必需方法与若干可选方法外，可以定义**任意自定义方法/属性**（如 `thatGethtml(url)`、`toggleUrl(url)`），并在其他方法里通过 `this.xxx()` 调用。引擎只校验必需方法存在，不限制多余成员。
 6. **`ElementAttr` 的键是 camelCase，值是真实属性名**：`ElementAttr.dataSrc === 'data-src'`、`ElementAttr.dataOriginal === 'data-original'`、`ElementAttr.dataWebp === 'data-webp'`，其余（`src`/`href`/`title`/`alt`/`class`/`poster`）键值同名。
+7. **翻页地址由分页直接给出，不过 `adapterLoadUrl`**：页码抽屉跳转、触底加载下一页、搜索结果翻页都按 `getPagination` 给的地址直接取页；`adapterLoadUrl` 只接**排序/筛选切换**的地址与当前 `urlReplace` 状态（筛选面板调用），配置在它里面把页码复位回第 1 页。需要当前页码的配置在 `getPagination` 里从 `this.currentUrl` 派生（解析前引擎把当前列表地址写进 `config.currentUrl`，见 §3.5 兼容字段）；靠配置内部字段记页码又不同步的话，`getPagination` 会一直按旧页码算：顶栏页码与页码抽屉高亮停在旧页、触底加载反复取回当前页被去重吃掉（表现为「自动加载下一页失效」）。多个配置把 `adapterLoadUrl` 写成「按排序返回固定地址」，翻页若过它会被拉回第 1 页——这是翻页不走它的原因。
 
 ### 4.2 可选方法
 
@@ -669,3 +670,4 @@ Web 管理界面的源码编辑器（Monaco）通过注入一份 `config-api.d.t
 | v1.17 | 2026-10-27 | §3.2 `inputWidth` 注明当前 App 的搜索入口是顶栏放大镜 + 居中搜索弹窗，首页不再有内联搜索框，该字段保留兼容但不影响布局 |
 | v1.18 | 2026-12-13 | §8 新增 `getBytes` / `getBytesBatch` / `aesCbcDecrypt`：沙箱取原始字节与 AES-CBC 解密原语，配置侧即可还原「加密图床」类站点的封面与插图；d.ts 同步（`pnpm check:dts`） |
 | v1.19 | 2026-12-13 | §3.4 `标签` 行：入口从首页顶栏图标改为**右下角悬浮标签按钮**（刷新悬浮按钮上方），不渲染语义不变 |
+| v1.20 | 2026-12-19 | §4.1 / §4.1.1 澄清调用时机：`adapterLoadUrl` 只接**排序/筛选切换**（翻页地址由分页直接给出，多个配置按排序返回固定地址、翻页过它会被拉回第 1 页）；当前页码由配置在 `getPagination` 里从 `this.currentUrl` 派生。顺带修正文档头版本滞留在 v1.18 的问题 |
