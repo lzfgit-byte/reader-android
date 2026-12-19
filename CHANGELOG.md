@@ -38,6 +38,8 @@
 
 ### Changed
 
+- **产物交付约定补充：代码没改就不交付安装包（构建约定）**：修复若落在配置侧 / 文档侧、变更集里没有代码改动，就不打 release、不拷 Downloads、也不自增版本号——APK 代码与上次交付完全一致，再交付一份只是噪音；交付物就是变更本身（配置 / 文档）加验证结论。判定：相对上次交付的提交，`git diff <commit>..HEAD -- app core web/console` 为 0 行。build.md §2.3（v3.9）同步。回溯：0.1.71 相对 0.1.68 代码差异 0 行、仍走了 release 交付流程，按新约定不该交付（文件留在 Downloads，去留由用户定）。
+
 - **APK 产物一律以 release 包交付（构建约定）**：以后交给用户的 APK 统一用 release 变体——`assembleRelease` → zipalign + apksigner 以工程现成的 debug 密钥签名（工程没有 release keystore，**每次交付披露「debug 密钥签名」**，真 release 签名需先建 keystore），拷到 `Downloads\reader-<version>-release.apk` 并校验 SHA256 与包内版本；debug 包只用于真机验证、不交付。新约定下首次交付即 [reader-0.1.68-release.apk](<C:\Users\18074\Downloads\reader-0.1.68-release.apk>)（含 F31 取消按钮与直连站点门禁；门禁与取消按钮在 debug 包 0.1.67 上真机取证过，release 包本身只核对 SHA256 与 aapt 版本、未重装真机）。build.md §2.3（v3.8）同步。
 
 - **启动代理校验范围调整（F31）**：启动弹窗与校验门禁两处变化——① 弹窗去掉「跳过」按钮，改「**取消**」（点弹窗外 / 返回键同效关闭；关闭只是关掉弹窗，不携带「容忍坏代理继续用」的语义）；② 启动校验加**来源门禁**：当前来源是完全直连站点（配置 `isProxy: false` 且 `forceProxy` 为空）时**不校验、不弹窗**——这个站点的请求根本不经过设备代理，校验它没有意义；`forceProxy` 非空表示仍有地址强制走代理，照常校验。门禁只管启动校验，代理页手动切换不受影响。实现：`MainActivity` 的 `currentSourceProbe()` 与 `homeUrl` 一起读配置的 `isProxy` / `forceProxy`（选站规则与主界面一致），校验条件加 `probe.usesProxy`；`ProxyUnavailableDialog` 的关闭按钮由「跳过」改「取消」。设计文档 §5.25（v6.44）、功能登记表 F31（v0.42）、[ui-implementation](docs/02-architecture/ui-implementation.md) §5 / §6（v1.36）同步。验证（真机 LENOVO TB320FC，APK 0.1.67）：死代理 `http://192.168.31.245:1` 生效、当前来源 JComic（走代理）→ 弹窗出现，dump 里有「取消」无「跳过」（[f31a-cancel](tmp/f31a-cancel.png)），返回键关闭弹窗；把当前来源切到完全直连的 MYCOMIC（`isProxy: false`、无 `forceProxy`）重启 → **日志无 proxy check 行、无弹窗**（[f31b-direct](tmp/f31b-direct.png)；该页取页失败发生在直连链路上——日志 `proxy mycomic.com:443 -> 直连` 后 `connection closed`，与代理校验无关，该站点本就声明直连）。验证后设备清理回单条可用代理、当前来源 JComic、输入法恢复原状。

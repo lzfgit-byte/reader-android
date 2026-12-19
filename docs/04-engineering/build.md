@@ -1,6 +1,6 @@
 > **状态**：draft
-> **版本**：v3.8
-> **最后更新**：2026-12-17
+> **版本**：v3.9
+> **最后更新**：2026-12-19
 > **取代/被取代**：取代同文件 v3.3
 
 # 本地构建与验证
@@ -96,6 +96,7 @@ $env:ANDROID_USER_HOME = "$tc\android-home"   # 让 sdkmanager 不写 %USERPROFI
 | 产物 | 拷到 `Downloads\reader-<versionName>-release.apk`，校验 SHA256 与签名产物一致；`aapt dump badging` 核对包内版本 |
 | 版本号 | release 打包同样自增 `version.properties`（见 §2.2） |
 | 签名环境 | 沙箱里 JVM 子进程写不了系统 Temp 与 Downloads：apksigner 先签进工作区路径，再用 PowerShell 拷贝；`JAVA_TOOL_OPTIONS` 带 `-Djava.io.tmpdir` 指到工作区内（与 §3 的 GraalJS 坑同一原因） |
+| **代码没改就不交付安装包** | 变更集里**没有代码改动**（修复落在配置侧 / 文档侧）时不打 release、不拷 Downloads、也不自增版本号——APK 代码与上次交付完全一致，再交付一份只是噪音；交付物就是变更本身（配置 / 文档）加验证结论。判定：相对上次交付的提交，`git diff <commit>..HEAD -- app core web/console` 为 0 行 |
 
 ---
 
@@ -431,3 +432,4 @@ App 读取的是 `filesDir/configs/` 下的配置（浏览器编辑后落盘的�
 | v3.6 | 2026-10-27 | 新增 §2.2「显示名与版本号」：显示名 Reader（包名不变）、版本号由 `version.properties` 在每次打包时自增、`/api/meta` 取 `BuildConfig.VERSION_NAME` |
 | v3.7 | 2026-10-27 | §6 演示清单同步搜索交互：顶栏放大镜 → 搜索弹窗（右下角提交）→ 搜索中 loading 弹窗 |
 | v3.8 | 2026-12-17 | 新增 §2.3「release 打包与产物交付」：交付 APK 一律 release 变体（assembleRelease + debug 密钥签名并披露）、拷 Downloads 校验 SHA256 与 aapt 版本；debug 包只用于真机验证不交付 |
+| v3.9 | 2026-12-19 | §2.3 补「代码没改就不交付安装包」：配置侧 / 文档侧修复不打 release、不拷 Downloads、不自增版本号；判定为相对上次交付 `app` / `core` / `web/console` 代码差异 0 行 |
