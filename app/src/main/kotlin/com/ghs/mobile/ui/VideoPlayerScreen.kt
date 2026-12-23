@@ -59,6 +59,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -191,6 +193,7 @@ fun VideoPlayerScreen(
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val activity = context.findActivity()
+    val view = androidx.compose.ui.platform.LocalView.current
 
     var index by remember(startIndex) {
         mutableIntStateOf(startIndex.coerceIn(0, (sources.size - 1).coerceAtLeast(0)))
@@ -498,6 +501,7 @@ fun VideoPlayerScreen(
 
     /** 播放 / 暂停：按播放器的真实意图（playWhenReady）判断，不用 500ms 轮询出来的镜像值 */
     fun togglePlayPause() {
+        Haptics.tick(view)
         if (player.playbackState == Player.STATE_ENDED) {
             reachedEnd = false
             player.seekTo(0)
@@ -737,12 +741,15 @@ fun VideoPlayerScreen(
             ) {
                 IconButton(
                     onClick = {
+                        Haptics.tick(view)
                         locked = !locked
                         controlsVisible = true
                     },
                     modifier = Modifier
                         .size(40.dp)
-                        .background(Color(0x66000000), CircleShape),
+                        .background(Color(0x66000000), CircleShape)
+                        // 自绘锁图标没有语义描述：补无障碍标签
+                        .semantics { contentDescription = if (locked) "解锁屏幕" else "锁定屏幕" },
                 ) {
                     LockIcon(locked = locked, tint = Color.White)
                 }
@@ -964,7 +971,16 @@ fun VideoPlayerScreen(
                                 tint = Color.White,
                             )
                         }
-                        IconButton(onClick = { fullscreen = !fullscreen }) {
+                        IconButton(
+                            onClick = {
+                                Haptics.tick(view)
+                                fullscreen = !fullscreen
+                            },
+                            // 全屏图标是自绘的、没有语义描述：补无障碍标签（HIG · Accessibility）
+                            modifier = Modifier.semantics {
+                                contentDescription = if (fullscreen) "退出全屏" else "全屏"
+                            },
+                        ) {
                             FullscreenIcon(expanded = fullscreen, tint = Color.White)
                         }
                     }

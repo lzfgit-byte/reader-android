@@ -99,6 +99,7 @@ import com.ghs.mobile.core.model.Analysis
 import com.ghs.mobile.core.model.AnalysisDetail
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import androidx.compose.foundation.layout.Spacer
@@ -1532,6 +1533,8 @@ fun DemoApp(
         bottomBar = {
             // 悬浮胶囊菜单：不铺满整宽，居中浮在屏幕底部；图标在上、文字在下，
             // 半透明深色胶囊底，选中项用主色圆角块高亮
+            val view = LocalView.current
+            val reduceMotion = rememberReduceMotion()
             Box(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                 contentAlignment = Alignment.Center,
@@ -1546,13 +1549,22 @@ fun DemoApp(
                 ) {
                     DemoTab.entries.forEach { entry ->
                         val selected = tab == entry
+                        // 选中高亮用短动画过渡（减少动效时直落目标态）：切换要有可感反馈
+                        val selectedColor by androidx.compose.animation.animateColorAsState(
+                            targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            animationSpec = androidx.compose.animation.core.tween(if (reduceMotion) 0 else 150),
+                            label = "pillSelected",
+                        )
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(24.dp))
-                                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                .clickable { tab = entry }
+                                .background(selectedColor)
+                                .clickable {
+                                    Haptics.tick(view)
+                                    tab = entry
+                                }
                                 .padding(horizontal = 16.dp, vertical = 6.dp),
                         ) {
                             Icon(
@@ -1714,6 +1726,8 @@ fun DemoApp(
                         onToggleCollect = { item -> toggleCollect(item) },
                         onLoadMore = { loadMore() },
                         onPreview = { previewItem = it },
+                        refreshing = refreshing,
+                        onRefresh = { refreshCurrent() },
                     )
                 }
 
@@ -1737,6 +1751,8 @@ fun DemoApp(
                         onToggleCollect = { item -> toggleCollect(item) },
                         onLoadMore = { loadMore() },
                         onPreview = { previewItem = it },
+                        refreshing = refreshing,
+                        onRefresh = { refreshCurrent() },
                     )
                 }
 
@@ -2317,6 +2333,7 @@ private fun Centered(content: @Composable () -> Unit) {
 // ── 列表 ────────────────────────────────────────────────────────────────────
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun ListScreen(
     page: Page,
     progress: Map<String, ReadingProgress>,
@@ -2331,6 +2348,8 @@ private fun ListScreen(
     gridState: LazyGridState = rememberLazyGridState(),
     scrollReset: Int = 0,
     onScrollResetApplied: () -> Unit = {},
+    refreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
 ) {
     val columns = if (layout == ItemCardLayout.LIST) 1 else 2
     val haptics = LocalHapticFeedback.current
@@ -2361,14 +2380,20 @@ private fun ListScreen(
             }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    // 下拉刷新（design.md §5.2）：PullToRefreshBox 负责下拉手势与指示器，
+    // 刷新期间列表上的全局遮罩继续显示批次进度
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
             contentPadding = PaddingValues(4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.fillMaxSize(),
         ) {
         // key 用「下标 + 地址」：同一页里偶尔出现重复条目，纯地址会撞 key 直接崩
         itemsIndexed(page.items, key = { index, item -> "${index}#${item.jumpUrl}" }) { _, item ->

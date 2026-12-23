@@ -111,6 +111,13 @@ private fun GridCard(
                 )
                 // 配置返回的 tag 悬浮在封面左上角
                 if (item.tags.isNotEmpty()) {
+                    // 收藏星悬浮在封面右上角：48dp 触摸区 + 半透明圆底，
+                    // 与标题行分离（行高不被撑出空带），与左上角标签也有足够间距
+                    StarToggle(
+                        collected = collected,
+                        onToggle = onToggleCollect,
+                        modifier = Modifier.align(Alignment.TopEnd),
+                    )
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopStart)
@@ -144,7 +151,6 @@ private fun GridCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).basicMarquee(),
                 )
-                StarToggle(collected = collected, onToggle = onToggleCollect)
             }
             // 首页/收藏不显示进度副标题（只在历史页用传进来的时间）
             if (subtitleOverride != null) {
@@ -197,11 +203,19 @@ private fun Cover(item: Item, modifier: Modifier, contentScale: ContentScale = C
 }
 
 @Composable
-private fun StarToggle(collected: Boolean, onToggle: () -> Unit) {
-    // 点一下弹一下：收藏放大回弹，取消缩小回弹
+private fun StarToggle(
+    collected: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // 点一下弹一下：收藏放大回弹，取消缩小回弹；减少动效开时直落目标态不弹
+    val view = androidx.compose.ui.platform.LocalView.current
+    val reduceMotion = rememberReduceMotion()
     val bounce = remember { androidx.compose.animation.core.Animatable(1f) }
-    LaunchedEffect(collected) {
-        if (collected) {
+    LaunchedEffect(collected, reduceMotion) {
+        if (reduceMotion) {
+            bounce.snapTo(1f)
+        } else if (collected) {
             bounce.animateTo(1.3f, androidx.compose.animation.core.tween(120))
             bounce.animateTo(1f, androidx.compose.animation.core.tween(180))
         } else {
@@ -209,28 +223,36 @@ private fun StarToggle(collected: Boolean, onToggle: () -> Unit) {
             bounce.animateTo(1f, androidx.compose.animation.core.tween(140))
         }
     }
-    val tint by androidx.compose.animation.animateColorAsState(
-        targetValue = if (collected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-        animationSpec = androidx.compose.animation.core.tween(180),
-        label = "starTint",
+    // 圆底颜色表达状态（主色=已收藏），星形实心/空心再表达一次：不只靠颜色（HIG · Accessibility）；
+    // 星图标恒为白色：盖在半透明底上深浅图都读得清
+    val back by androidx.compose.animation.animateColorAsState(
+        targetValue = if (collected) MaterialTheme.colorScheme.primary else Color(0x66000000),
+        animationSpec = androidx.compose.animation.core.tween(if (reduceMotion) 0 else 180),
+        label = "starBack",
     )
     IconButton(
-        onClick = onToggle,
-        // 星标整体压小：默认 IconButton 有 48dp 触摸区，会把标题行撑得很高，
-        // 卡片上就出现上下两条空带
-        modifier = Modifier
-            .size(30.dp)
+        // 收藏状态变更是「有后果的操作」：触觉用 confirm 语义（HIG · Playing haptics）
+        onClick = {
+            Haptics.confirm(view)
+            onToggle()
+        },
+        // 48dp 触摸区 + 半透明圆底：悬浮在封面角上，不占标题行高度，
+        // 与相邻控件（封面点击、左上角标签）间距足够
+        modifier = modifier
+            .padding(4.dp)
+            .size(48.dp)
+            .background(back, RoundedCornerShape(50))
             .graphicsLayer {
                 scaleX = bounce.value
                 scaleY = bounce.value
             },
     ) {
         Icon(
-            // 实心 / 空心两套图标：收藏=实心主色星，未收藏=空心灰星
+            // 实心 / 空心两套图标：收藏=实心星，未收藏=空心星
             imageVector = if (collected) Icons.Filled.Star else Icons.Outlined.StarBorder,
             contentDescription = if (collected) "取消收藏" else "收藏",
-            tint = tint,
-            modifier = Modifier.size(18.dp),
+            tint = Color.White,
+            modifier = Modifier.size(22.dp),
         )
     }
 }
