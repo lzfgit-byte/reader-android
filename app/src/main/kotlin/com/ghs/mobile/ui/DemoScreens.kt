@@ -1609,7 +1609,11 @@ fun DemoApp(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                                 modifier = Modifier
-                                    .clickable {
+                                    // indication = null：默认涟漪是矩形边界、不跟胶囊圆角，
+                                    // 点按时整格闪出一块直角灰框（用户反馈）；选中反馈由
+                                    // 文字/图标颜色动画 + 震动承担，不需要涟漪。
+                                    // interactionSource 显式给 null：带 indication 的重载里它无默认值
+                                    .clickable(interactionSource = null, indication = null) {
                                         Haptics.tick(view)
                                         tab = entry
                                     }
