@@ -50,7 +50,7 @@ fun FavoritesScreen(
         columns = GridCells.Fixed(columns),
         state = gridState,
         // 底部留胶囊菜单的高度：列表滚到底边，最后一项不被胶囊压住
-        contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 76.dp),
+        contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 96.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxSize(),
@@ -91,7 +91,7 @@ fun HistoryScreen(
         columns = GridCells.Fixed(columns),
         state = gridState,
         // 底部留胶囊菜单的高度：列表滚到底边，最后一项不被胶囊压住
-        contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 76.dp),
+        contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 96.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxSize(),

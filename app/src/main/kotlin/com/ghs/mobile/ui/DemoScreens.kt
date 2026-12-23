@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FabPosition
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -1362,6 +1363,9 @@ fun DemoApp(
     }
 
     Scaffold(
+        // 悬浮槽居中放置：槽内容是全宽 Box 时 placement.left 恰为 0（End 位会把整块左移
+        // 16dp，胶囊跟着偏）；胶囊在块内底部对齐，不被 FAB 列撑出的块高顶到半空
+        floatingActionButtonPosition = FabPosition.Center,
         topBar = {
             // 紧凑顶栏：贴住状态栏下方、48dp 高；不用 TopAppBar 的 64dp 居中排布，
             // 否则顶部「额头」空带太宽（用户反馈）
@@ -1503,10 +1507,12 @@ fun DemoApp(
             val showTag = tab == DemoTab.HOME && tagCache.isNotEmpty() &&
                 (screen is Screen.List || screen is Screen.SearchResults)
             // 胶囊菜单放在悬浮槽里恒绘制（不占 Scaffold 底栏槽，底部不留空白带；
-            // 收藏/历史 tab 提前 return 也照画）；刷新/标签 FAB 同列靠右、抬到胶囊上方
+            // 收藏/历史 tab 提前 return 也照画）；刷新/标签 FAB 同列靠右、抬到胶囊上方。
+            // 槽是一个整体块：块高取内容最大值、块底贴布局底上方 16dp（Scaffold 固定间距），
+            // 胶囊必须显式底部对齐——否则贴在块顶，被 FAB 列（含底部留白）顶悬半空
             Box(modifier = Modifier.fillMaxWidth()) {
                 Box(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(bottom = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     val view = LocalView.current
@@ -2400,7 +2406,7 @@ private fun ListScreen(
             columns = GridCells.Fixed(columns),
             state = gridState,
             // 底部留胶囊菜单的高度：列表滚到底边，最后一项不被胶囊压住
-            contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 76.dp),
+            contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 96.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxSize(),
@@ -2482,7 +2488,7 @@ private fun ComicDetail(info: DetailInfo, resumeIndex: Int, onOpenPage: (Int) ->
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             // 底部留胶囊菜单的高度：列表滚到底边，最后一项不被胶囊压住
-            contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 76.dp),
+            contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 96.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.weight(1f),
@@ -2524,7 +2530,7 @@ private fun TextDetail(text: TextContent?) {
         return
     }
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 80.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         item {
