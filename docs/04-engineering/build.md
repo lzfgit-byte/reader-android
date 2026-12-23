@@ -1,5 +1,5 @@
 > **状态**：draft
-> **版本**：v3.10
+> **版本**：v3.11
 > **最后更新**：2026-12-23
 > **取代/被取代**：取代同文件 v3.3
 
@@ -70,7 +70,7 @@ $env:ANDROID_USER_HOME = "$tc\android-home"   # 让 sdkmanager 不写 %USERPROFI
 & "$tc\gradle\bin\gradle.bat" -p $root --console=plain --no-daemon :app:assembleDebug
 ```
 
-产物：`app/build/outputs/apk/debug/app-debug.apk`（约 9MB，`minSdk 26` / `targetSdk 34`）。
+产物：`app/build/outputs/apk/debug/app-debug.apk`（约 9MB，`minSdk 26` / `targetSdk 35`）。Android 15 起系统对 targetSdk 35 强制 edge-to-edge（个别 ROM 对低 targetSdk 把 legacy 布局打回、运行时 `setDecorFitsSystemWindows(false)` 无效），列表要铺到手势条底下必须取 35。
 
 首次构建会从 Google Maven 拉 AGP 与 Compose 依赖，约 7 分钟；之后增量构建在十几秒量级。
 
@@ -174,7 +174,7 @@ override fun serve(session: IHTTPSession): Response {
 |---|---|
 | `:core:model` 单测 | 9 通过 |
 | `:core:engine` 单测 | 72 通过（选择器 16 / 文本解析 13 / 配置预检 14 / 归一化 7 / 脚本桥 15 / GraalJS spike 7） |
-| `:app` 调试包 | `:app:assembleDebug` 成功，`app-debug.apk` 13.8MB（含 QuickJS 四 ABI 的 `libquickjs*.so`；`com.ghs.mobile` 0.1.0，minSdk 26 / targetSdk 34） |
+| `:app` 调试包 | `:app:assembleDebug` 成功，`app-debug.apk` 13.8MB（含 QuickJS 四 ABI 的 `libquickjs*.so`；`com.ghs.mobile` 0.1.0，minSdk 26 / targetSdk 35） |
 | `web/console` 的 d.ts 一致性 | 8 项全绿，并通过负向测试（删必需方法即失败） |
 
 > `:app` 的"引擎探针"页显示三组**真实输出**：文本→结构块、配置预检、脚本运行时自检
@@ -434,3 +434,4 @@ App 读取的是 `filesDir/configs/` 下的配置（浏览器编辑后落盘的�
 | v3.8 | 2026-12-17 | 新增 §2.3「release 打包与产物交付」：交付 APK 一律 release 变体（assembleRelease + debug 密钥签名并披露）、拷 Downloads 校验 SHA256 与 aapt 版本；debug 包只用于真机验证不交付 |
 | v3.9 | 2026-12-19 | §2.3 补「代码没改就不交付安装包」：配置侧 / 文档侧修复不打 release、不拷 Downloads、不自增版本号；判定为相对上次交付 `app` / `core` / `web/console` 代码差异 0 行 |
 | v3.10 | 2026-12-23 | §7.4 网页端改动通知补「收藏 / 历史 / 收藏集一并重载」：恢复备份走 Web 接口时界面上库数据原来停在旧值（要重启才见），通知采集处加 `refreshLibrary()`；并把 `refreshLibrary` 改为调用时读当前站点（`LaunchedEffect(Unit)` 采集器持首次组合闭包，站点停在 demo 兜底值会读错库） |
+| v3.11 | 2026-12-23 | §2.1 / §4 targetSdk 34→35：Android 15 对低 targetSdk 强制 legacy 布局（运行时 edge-to-edge 调用无效），列表铺手势条底下必须取 35 |
