@@ -11,6 +11,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **收藏星标恒显于每张卡片、圆底收小（F02）**：HWD 配置去掉「标题当 tag」后，无 tag 的图片卡连收藏星一起消失——星标原来渲染在 `if (item.tags.isNotEmpty())` 条件块里，配置不返回 tag 时整块（含星）被删。现在星标移出该条件、**每张卡恒有**；同时圆底从 48dp 收小到 36dp、星形 22→18dp（外围 6dp 留白凑满 48dp 触摸区，触控下限不变）。design.md §5.2（v6.47）、功能登记表 F02、[ui-implementation](docs/02-architecture/ui-implementation.md) §5 `CollectStar`（v1.46）同步。验证（真机 LENOVO TB320FC，debug APK 0.1.101）：首页列表无 tag 的图片卡（第 3、4 行）封面右上角出现星标、有 tag 的卡只留形态标签 chip（[h1](tmp/h1.png)）；收藏页卡片实心星恒在（[k3](tmp/k3.png)）；圆底目测比改前收小一圈（对照用户反馈截图的红框空位）。
+- **胶囊菜单选中高亮改滑动指示块（F01）**：以前每个格子各自淡入淡出选中背景，切换没有「滑过去」的感觉。现在高亮改成**单一指示块**：位置与宽度由选中格决定（按各格宽度累加计算，不依赖坐标 API），切换时 220ms 滑动过渡、首帧直落目标位（不从左缘滑进来）、减少动效时直落；格子本身只保留文字/图标颜色的 150ms 过渡。[ui-implementation](docs/02-architecture/ui-implementation.md) §4.2（v1.46）同步。验证：设备内连拍抓滑动中间帧——tap 后 120ms 蓝块横跨「首页/收藏」两格正在挪（[k1](tmp/k1.png)），终态蓝块只盖「收藏」一格（[k3](tmp/k3.png)）；胶囊位置回到底部（dump 标签 y≈2400-2440，中途一版 `fillMaxHeight` 指示块把白底容器撑到整屏高、改 `matchParentSize` 修掉）。
+- **`rememberReduceMotion` 误读不存在的设置键，吞掉全部自定义动画（F01/F02 共同根因）**：原来读 `Settings.System` 的 `settings_system_animation_duration_scale`——该键不存在，两参 `getFloat` 未设置时取回 0，`< 0.5f` 恒真 → 「减少动效」恒开 → 星标回弹、底栏选中过渡全部直落（用户反馈「菜单切换没有动画」的真正根因，不止胶囊）。改读 `Settings.Global.ANIMATOR_DURATION_SCALE`（默认 1f）。验证：设备三档缩放实为 1.0/默认（`settings get global`），修复后连拍能抓到滑动中间帧（见上条）。
+
 ### Added
 
 - **下拉刷新落地 + Apple HIG 交互优化批次（F02）**：设计文档 §5.2 承诺的下拉刷新此前只有触底加载，现在列表用 `PullToRefreshBox` 补上（下拉手势与指示器由组件提供，刷新期间全局遮罩继续显示批次进度）。同批次按 Apple HIG 优化交互：① 星标从标题行移到**封面右上角**——48dp 触摸区 + 圆底（已收藏=实心星+主题色底、未收藏=空心星+半透明深色底），标题行不再被撑出空带、与相邻控件间距达标；② 触觉反馈按语义用：选择类值变化（切 Tab / 布局 / 倍速 / 播放暂停 / 全屏 / 锁屏）用 tick、有后果的操作成功（收藏/取消收藏）用 confirm，系统「触摸反馈」开关自动生效；③ 自定义动效（星标回弹、底栏选中高亮）跟随系统「移除动画」设置（动画时长缩放为 0 时直落目标态）；④ 自绘图标（全屏、锁屏）补无障碍标签；⑤ 底栏胶囊选中高亮改短动画过渡。设计文档 §5.2（v6.46）、功能登记表 F02、[ui-implementation](docs/02-architecture/ui-implementation.md) §5 / §8.3 / §9（v1.41）同步。验证（真机 LENOVO TB320FC，debug APK）：列表卡片星标已在封面右上角圆底上、标题行不再带星（[hig-list](tmp/hig-list.png)）；列表顶部下拉触发刷新——下拉指示器出现、刷新遮罩盖列表显示转圈（无批次进度阶段）（[hig-pull](tmp/hig-pull.png)）；触觉与减少动效走 framework / 系统设置，真机点击无异常日志。
