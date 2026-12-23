@@ -34,8 +34,10 @@ internal object Haptics {
 fun rememberReduceMotion(): Boolean {
     val context = LocalContext.current
     return remember(context) {
+        // 开发者选项「动画时长缩放」在 Settings.Global 下（animator_duration_scale）；
+        // 之前误读了一个不存在的 System 键，未设置时取回 0 → 恒判「减少动效」，自定义动画全直落
         runCatching {
-            Settings.System.getFloat(context.contentResolver, "settings_system_animation_duration_scale") < 0.5f
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) < 0.5f
         }.getOrDefault(false)
     }
 }

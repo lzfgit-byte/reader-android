@@ -122,6 +122,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.focus.FocusRequester
@@ -140,6 +142,10 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.FilterChip
 import coil.imageLoader
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 
 /**
  * 演示界面：列表 → 详情（图集 / 文本 / 视频）。
@@ -1527,34 +1533,68 @@ fun DemoApp(
                 ) {
                     val view = LocalView.current
                     val reduceMotion = rememberReduceMotion()
-                    // 白底 + 悬浮阴影跟主题走；选中主色圆角块、未选中 onSurfaceVariant
-                    Row(
+                    val density = LocalDensity.current
+                    // 记录每个格子的宽度（px）：指示块位置按「前面格子宽度 + 间距」累加算出，
+                    // 不依赖坐标 API（LayoutCoordinates 没有 positionInParent）
+                    val tabWidths = remember { mutableStateMapOf<DemoTab, Float>() }
+                    val indicatorLeft = remember { Animatable(0f) }
+                    val indicatorWidth = remember { Animatable(0f) }
+                    // 首帧直落目标位（不从左缘滑进来）；之后切换才滑
+                    var indicatorPlaced by remember { mutableStateOf(false) }
+                    val spacingPx = with(density) { 2.dp.roundToPx() }.toFloat()
+                    val targetLeft = DemoTab.entries.takeWhile { it != tab }
+                        .fold(0f) { acc, t -> acc + (tabWidths[t] ?: 0f) + spacingPx }
+                    val targetWidth = tabWidths[tab] ?: 0f
+                    LaunchedEffect(targetLeft, targetWidth, reduceMotion) {
+                        if (reduceMotion || !indicatorPlaced) {
+                            indicatorLeft.snapTo(targetLeft)
+                            indicatorWidth.snapTo(targetWidth)
+                            indicatorPlaced = true
+                        } else {
+                            launch { indicatorLeft.animateTo(targetLeft, tween(220)) }
+                            launch { indicatorWidth.animateTo(targetWidth, tween(220)) }
+                        }
+                    }
+                    // 白底 + 悬浮阴影跟主题走；选中主色圆角块由这块指示底提供，
+                    // 不再每个格子各自淡入淡出——蓝色跟着选中的格子滑过去
+                    Box(
                         modifier = Modifier
                             .shadow(elevation = 8.dp, shape = RoundedCornerShape(30.dp), clip = true)
                             .background(MaterialTheme.colorScheme.surface)
                             .padding(horizontal = 8.dp, vertical = 6.dp),
+                    ) {
+                    Box(
+                        modifier = Modifier
+                            // matchParentSize 不参与父容器包裹测量：只贴齐胶囊尺寸，
+                            // 用 fillMaxHeight 会把白底容器撑到整屏高（竖白条）
+                            .matchParentSize()
+                            .width(with(density) { indicatorWidth.value.toDp() })
+                            .graphicsLayer { translationX = indicatorLeft.value }
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                    Row(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         DemoTab.entries.forEach { entry ->
                             val selected = tab == entry
-                            // 选中高亮用短动画过渡（减少动效时直落目标态）：切换要有可感反馈
-                            val selectedColor by androidx.compose.animation.animateColorAsState(
-                                targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                animationSpec = androidx.compose.animation.core.tween(if (reduceMotion) 0 else 150),
-                                label = "pillSelected",
+                            // 文字/图标颜色用短动画过渡（减少动效时直落目标态）：切换要有可感反馈
+                            val tint by androidx.compose.animation.animateColorAsState(
+                                targetValue = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                animationSpec = tween(if (reduceMotion) 0 else 150),
+                                label = "pillTint",
                             )
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(24.dp))
-                                    .background(selectedColor)
                                     .clickable {
                                         Haptics.tick(view)
                                         tab = entry
                                     }
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    .onSizeChanged { size -> tabWidths[entry] = size.width.toFloat() },
                             ) {
                                 Icon(
                                     when (entry) {
@@ -1563,16 +1603,17 @@ fun DemoApp(
                                         DemoTab.HISTORY -> Icons.Default.List
                                     },
                                     contentDescription = entry.label,
-                                    tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = tint,
                                     modifier = Modifier.size(22.dp),
                                 )
                                 Text(
                                     entry.label,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = tint,
                                 )
                             }
                         }
+                    }
                     }
                 }
                 if (showRefresh || showTag) {
