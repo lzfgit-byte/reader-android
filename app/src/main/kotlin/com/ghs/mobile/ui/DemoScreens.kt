@@ -391,15 +391,18 @@ fun DemoApp(
 
 
     fun refreshLibrary() {
+        // 调用时读当前站点：`LaunchedEffect(Unit)` 的采集器拿的是首次组合的闭包，
+        // 用组合期捕获的 siteKey 会一直停在启动早期的 demo 兜底值（读错库、界面显示空）
+        val key = configKey ?: CONFIG_KEY
         scope.launch {
             val snapshot = withContext(Dispatchers.IO) {
-                val collects = repository.collects(siteKey)
+                val collects = repository.collects(key)
                 // 库里存的是相对地址：读出来时用当前 homeUrl 补回域名
                 val home = session?.homeUrl
                 val favorites = collects.mapNotNull { record ->
                     ItemCodec.decode(record.url, record.payload)?.let { it.copy(jumpUrl = absUrl(it.jumpUrl, home)) }
                 }
-                val history = repository.history(siteKey, 100).mapNotNull { record ->
+                val history = repository.history(key, 100).mapNotNull { record ->
                     ItemCodec.decode(record.url, record.payload)?.let { item ->
                         HistoryEntry(item.copy(jumpUrl = absUrl(item.jumpUrl, home)), record.createTime)
                     }
@@ -411,6 +414,10 @@ fun DemoApp(
             collected = snapshot.first
             favoriteItems = snapshot.second
             historyEntries = snapshot.third
+            android.util.Log.i(
+                "GHS",
+                "library refreshed site=$key collects=${snapshot.first.size} favorites=${snapshot.second.size} history=${snapshot.third.size}",
+            )
         }
     }
 
@@ -665,10 +672,13 @@ fun DemoApp(
         playerRewindRate = playerPrefs["playerRewindRate"]?.toFloatOrNull()?.coerceIn(1f, 4f) ?: 3f
     }
 
-    // 网页端保存/新建/删除后，服务端会发通知：列表页立刻重载
+    // 网页端保存/新建/删除/恢复后，服务端会发通知：列表页立刻重载；
+    // 收藏/历史/收藏集也一并重载——恢复是全量替换，不重载的话界面上还是旧库数据
     LaunchedEffect(Unit) {
         app.webAdmin.reloadSignal.collect { signal ->
             if (signal == 0) return@collect
+            android.util.Log.i("GHS", "web reload signal received, refreshing library and list")
+            refreshLibrary()
             if (screen is Screen.List) reloadRequest += 1 else pendingReload = true
         }
     }
