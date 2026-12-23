@@ -122,6 +122,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.window.Dialog
@@ -241,6 +243,36 @@ fun DemoApp(
     val historyGridState = rememberLazyGridState()
     // 首页列表同理：看视频/详情时列表被销毁，返回必须回到原来的位置
     val homeGridState = rememberLazyGridState()
+
+    // 胶囊菜单随列表滚动方向隐藏/展示（用户反馈）：向上滑（看更下面的条目）隐藏、
+    // 动画向下落；向下滑（内容回顶）展示、动画向上浮（与隐藏相反）。
+    // 只跟当前 tab 的主列表；详情页没有可观察的主列表滚动，胶囊常显。
+    var pillShown by remember { mutableStateOf(true) }
+    LaunchedEffect(tab, screen) {
+        if (screen is Screen.Detail) {
+            pillShown = true
+            return@LaunchedEffect
+        }
+        val activeGrid = when {
+            tab == DemoTab.FAVORITES -> favoritesGridState
+            tab == DemoTab.HISTORY -> historyGridState
+            else -> homeGridState
+        }
+        // 切 tab / 返回：列表恢复到原位置，按位置定初始可见性（在顶部才展示）
+        var last = activeGrid.firstVisibleItemIndex * 1_000_000L +
+            activeGrid.firstVisibleItemScrollOffset
+        pillShown = last == 0L
+        snapshotFlow {
+            activeGrid.firstVisibleItemIndex * 1_000_000L +
+                activeGrid.firstVisibleItemScrollOffset
+        }.collect { current ->
+            when {
+                current > last -> pillShown = false
+                current < last -> pillShown = true
+            }
+            last = current
+        }
+    }
     // 列表被「换掉」而不是「追加」时回到顶部：标签跳转、页码跳转、刷新、筛选、换站点
     // 都算换页；从详情/播放器返回不算换页，否则"返回保持位置"就失效了。
     // pending 是"待执行的一次回顶"：列表应用一次后清零——否则列表每次重新进入组合
@@ -1534,14 +1566,24 @@ fun DemoApp(
             // 槽是一个整体块：块高取内容最大值、块底贴布局底上方 16dp（Scaffold 固定间距），
             // 胶囊必须显式底部对齐——否则贴在块顶，被 FAB 列（含底部留白）顶悬半空
             Box(modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    // 胶囊底距 16dp（Scaffold 固定间距）：上一版贴到 8dp 离手势条太近，
-                    // 用户反馈往上稍微移动，取回 16dp
-                    modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
-                    contentAlignment = Alignment.Center,
+                val view = LocalView.current
+                val reduceMotion = rememberReduceMotion()
+                // 隐藏后整块移出组合，不挡列表点击；动画跟指示块滑动同节奏（220ms），
+                // 减少动效时直落。用户反馈：向上滑隐藏（向下落）、向下滑展示（向上浮）。
+                AnimatedVisibility(
+                    visible = pillShown,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    enter = fadeIn(tween(if (reduceMotion) 0 else 220)) +
+                        slideInVertically(tween(if (reduceMotion) 0 else 220)) { it },
+                    exit = fadeOut(tween(if (reduceMotion) 0 else 220)) +
+                        slideOutVertically(tween(if (reduceMotion) 0 else 220)) { it },
                 ) {
-                    val view = LocalView.current
-                    val reduceMotion = rememberReduceMotion()
+                    Box(
+                        // 胶囊底距 16dp（Scaffold 固定间距）：上一版贴到 8dp 离手势条太近，
+                        // 用户反馈往上稍微移动，取回 16dp
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
                     val density = LocalDensity.current
                     // 记录行与每个格子的真实窗口坐标：指示块左缘 = 格子左缘 − 行左缘、
                     // 宽直接取格子宽（按宽度累加会测漂，蓝块跨格压错位置）
@@ -1643,6 +1685,7 @@ fun DemoApp(
                         }
                     }
                     }
+                }
                 }
                 if (showRefresh || showTag) {
                     Column(
