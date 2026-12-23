@@ -11,7 +11,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/GhsTheme">
 
         <activity
             android:name=".MainActivity"
@@ -30,14 +30,14 @@
             android:name=".ui.ChallengeActivity"
             android:exported="false"
             android:excludeFromRecents="true"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+            android:theme="@style/GhsTheme" />
 
         <!-- 显示取页用的 WebView：让用户看到/操作正在取页的页面 -->
         <activity
             android:name=".ui.WebViewMirrorActivity"
             android:exported="false"
             android:excludeFromRecents="true"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+            android:theme="@style/GhsTheme" />
 
     </application>
 

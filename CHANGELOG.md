@@ -38,6 +38,8 @@
 
 ### Changed
 
+- **系统状态栏改白底、不再隐藏（全局外观）**：手机系统状态栏（应用头部上方那条）从默认深灰改为**白色背景 + 深色图标**——新增 `app/src/main/res/values/themes.xml`（`GhsTheme`：`statusBarColor=white` + `windowLightStatusBar=true`，时间等状态栏文字在白底上正常可读），`AndroidManifest.xml` 三个 Activity（MainActivity / ChallengeActivity / WebViewMirrorActivity）统一换用该主题；视频全屏（F06）此前把状态栏一起隐藏，现改为**只隐藏导航栏、状态栏保持可见**。验证（真机 LENOVO TB320FC，debug APK 0.1.73）：主界面状态栏白底深色图标、时间 20:19 清晰可读（[statusbar-2](tmp/statusbar-2.png)）；点视频卡进全屏横屏后状态栏不再被隐藏、仍为白底深色图标且时间 20:20 正常展示，只隐藏了导航栏（[statusbar-4](tmp/statusbar-4.png)）；退出全屏回竖屏，状态栏依旧白底（[statusbar-5](tmp/statusbar-5.png)）。
+
 - **产物交付约定补充：代码没改就不交付安装包（构建约定）**：修复若落在配置侧 / 文档侧、变更集里没有代码改动，就不打 release、不拷 Downloads、也不自增版本号——APK 代码与上次交付完全一致，再交付一份只是噪音；交付物就是变更本身（配置 / 文档）加验证结论。判定：相对上次交付的提交，`git diff <commit>..HEAD -- app core web/console` 为 0 行。build.md §2.3（v3.9）同步。回溯：0.1.71 相对 0.1.68 代码差异 0 行、仍走了 release 交付流程，按新约定不该交付（文件留在 Downloads，去留由用户定）。
 
 - **APK 产物一律以 release 包交付（构建约定）**：以后交给用户的 APK 统一用 release 变体——`assembleRelease` → zipalign + apksigner 以工程现成的 debug 密钥签名（工程没有 release keystore，**每次交付披露「debug 密钥签名」**，真 release 签名需先建 keystore），拷到 `Downloads\reader-<version>-release.apk` 并校验 SHA256 与包内版本；debug 包只用于真机验证、不交付。新约定下首次交付即 [reader-0.1.68-release.apk](<C:\Users\18074\Downloads\reader-0.1.68-release.apk>)（含 F31 取消按钮与直连站点门禁；门禁与取消按钮在 debug 包 0.1.67 上真机取证过，release 包本身只核对 SHA256 与 aapt 版本、未重装真机）。build.md §2.3（v3.8）同步。

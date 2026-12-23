@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 全局主题：状态栏白底 + 深色图标（时间等信息在白底上正常可读），
+         不隐藏、不沉浸式，内容始终在状态栏下方布局 -->
+    <style name="GhsTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">@android:color/white</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

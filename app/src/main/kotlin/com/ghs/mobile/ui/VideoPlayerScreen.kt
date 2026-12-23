@@ -454,7 +454,7 @@ fun VideoPlayerScreen(
         }
     }
 
-    // 全屏：横屏 + 隐藏系统栏
+    // 全屏：横屏 + 只隐藏导航栏；状态栏保持可见（白底深色图标，时间正常展示）
     LaunchedEffect(fullscreen) {
         activity?.requestedOrientation = if (fullscreen) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -465,7 +465,7 @@ fun VideoPlayerScreen(
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (fullscreen) {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.hide(WindowInsetsCompat.Type.navigationBars())
         } else {
             controller.show(WindowInsetsCompat.Type.systemBars())
         }
