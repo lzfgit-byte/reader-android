@@ -144,7 +144,9 @@ import androidx.compose.material3.FilterChip
 import coil.imageLoader
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.platform.LocalDensity
 
 /**
@@ -1382,6 +1384,9 @@ fun DemoApp(
         // 悬浮槽居中放置：槽内容是全宽 Box 时 placement.left 恰为 0（End 位会把整块左移
         // 16dp，胶囊跟着偏）；胶囊在块内底部对齐，不被 FAB 列撑出的块高顶到半空
         floatingActionButtonPosition = FabPosition.Center,
+        // 内容吃满到屏幕底：不为系统手势条留一条白色带（用户反馈），列表滚动到手势条底下；
+        // 状态栏仍由顶栏自己的 statusBarsPadding 垫
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             // 紧凑顶栏：贴住状态栏下方、48dp 高；不用 TopAppBar 的 64dp 居中排布，
             // 否则顶部「额头」空带太宽（用户反馈）
@@ -1534,17 +1539,19 @@ fun DemoApp(
                     val view = LocalView.current
                     val reduceMotion = rememberReduceMotion()
                     val density = LocalDensity.current
-                    // 记录每个格子的宽度（px）：指示块位置按「前面格子宽度 + 间距」累加算出，
-                    // 不依赖坐标 API（LayoutCoordinates 没有 positionInParent）
-                    val tabWidths = remember { mutableStateMapOf<DemoTab, Float>() }
+                    // 记录行与每个格子的真实窗口坐标：指示块左缘 = 格子左缘 − 行左缘、
+                    // 宽直接取格子宽（按宽度累加会测漂，蓝块跨格压错位置）
+                    val rowLeftPx = remember { mutableStateOf<Float?>(null) }
+                    val rowHeightPx = remember { mutableStateOf<Float?>(null) }
+                    val cellBounds = remember { mutableStateMapOf<DemoTab, Pair<Float, Float>>() }
                     val indicatorLeft = remember { Animatable(0f) }
                     val indicatorWidth = remember { Animatable(0f) }
                     // 首帧直落目标位（不从左缘滑进来）；之后切换才滑
                     var indicatorPlaced by remember { mutableStateOf(false) }
-                    val spacingPx = with(density) { 2.dp.roundToPx() }.toFloat()
-                    val targetLeft = DemoTab.entries.takeWhile { it != tab }
-                        .fold(0f) { acc, t -> acc + (tabWidths[t] ?: 0f) + spacingPx }
-                    val targetWidth = tabWidths[tab] ?: 0f
+                    val cell = cellBounds[tab]
+                    val rowLeft = rowLeftPx.value
+                    val targetLeft = if (cell != null && rowLeft != null) cell.first - rowLeft else 0f
+                    val targetWidth = cell?.second ?: 0f
                     LaunchedEffect(targetLeft, targetWidth, reduceMotion) {
                         if (reduceMotion || !indicatorPlaced) {
                             indicatorLeft.snapTo(targetLeft)
@@ -1565,10 +1572,10 @@ fun DemoApp(
                     ) {
                     Box(
                         modifier = Modifier
-                            // matchParentSize 不参与父容器包裹测量：只贴齐胶囊尺寸，
-                            // 用 fillMaxHeight 会把白底容器撑到整屏高（竖白条）
-                            .matchParentSize()
+                            // 宽高都显式给：matchParentSize 会吞掉内层 width（蓝块画到整行宽、
+                            // 右缘被胶囊裁掉），fillMaxHeight 又会把包裹容器撑到整屏高
                             .width(with(density) { indicatorWidth.value.toDp() })
+                            .height(with(density) { rowHeightPx.value?.toDp() ?: 0.dp })
                             .graphicsLayer { translationX = indicatorLeft.value }
                             .clip(RoundedCornerShape(24.dp))
                             .background(MaterialTheme.colorScheme.primary),
@@ -1576,6 +1583,10 @@ fun DemoApp(
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.onGloballyPositioned {
+                            rowLeftPx.value = it.boundsInWindow().left
+                            rowHeightPx.value = it.boundsInWindow().bottom - it.boundsInWindow().top
+                        },
                     ) {
                         DemoTab.entries.forEach { entry ->
                             val selected = tab == entry
@@ -1593,8 +1604,12 @@ fun DemoApp(
                                         Haptics.tick(view)
                                         tab = entry
                                     }
-                                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                                    .onSizeChanged { size -> tabWidths[entry] = size.width.toFloat() },
+                                    // 放在 padding 外层：上报的边界含格子内边距，指示块盖整格
+                                    .onGloballyPositioned {
+                                        val r = it.boundsInWindow()
+                                        cellBounds[entry] = r.left to (r.right - r.left)
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
                             ) {
                                 Icon(
                                     when (entry) {

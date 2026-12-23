@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,7 +40,6 @@ import com.ghs.mobile.core.model.ReadingProgress
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.CardDefaults
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
@@ -223,32 +221,25 @@ private fun StarToggle(
             bounce.animateTo(1f, androidx.compose.animation.core.tween(140))
         }
     }
-    // 圆底颜色表达状态（主色=已收藏），星形实心/空心再表达一次：不只靠颜色（HIG · Accessibility）；
-    // 星图标恒为白色：盖在半透明底上深浅图都读得清
-    val back by androidx.compose.animation.animateColorAsState(
-        targetValue = if (collected) MaterialTheme.colorScheme.primary else Color(0x66000000),
-        animationSpec = androidx.compose.animation.core.tween(if (reduceMotion) 0 else 180),
-        label = "starBack",
-    )
     IconButton(
         // 收藏状态变更是「有后果的操作」：触觉用 confirm 语义（HIG · Playing haptics）
         onClick = {
             Haptics.confirm(view)
             onToggle()
         },
-        // 36dp 圆底 + 6dp 留白凑 48dp 触摸区：悬浮在封面角上不占标题行高度，
-        // 圆底比早期 48dp 版本收小一圈，星形与相邻控件（封面点击、左上角标签）间距仍够
+        // 36dp 视觉区 + 6dp 留白凑 48dp 触摸区：悬浮在封面角上不占标题行高度；
+        // 不再带实色圆底（用户反馈：收藏不要外面那层蓝包裹），状态只靠星形实心/空心表达
         modifier = modifier
             .padding(6.dp)
             .size(36.dp)
-            .background(back, RoundedCornerShape(50))
             .graphicsLayer {
                 scaleX = bounce.value
                 scaleY = bounce.value
             },
     ) {
         Icon(
-            // 实心 / 空心两套图标：收藏=实心星，未收藏=空心星
+            // 实心 / 空心两套图标：收藏=实心星，未收藏=空心星；
+            // 纯星形、无圆底也无光晕（用户反馈：浅灰包裹也不要）
             imageVector = if (collected) Icons.Filled.Star else Icons.Outlined.StarBorder,
             contentDescription = if (collected) "取消收藏" else "收藏",
             tint = Color.White,
