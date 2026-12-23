@@ -76,8 +76,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+
 import com.ghs.mobile.demo.ItemCodec
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Search
@@ -1531,12 +1530,31 @@ fun DemoApp(
             }
         },
         bottomBar = {
-            NavigationBar {
-                DemoTab.entries.forEach { entry ->
-                    NavigationBarItem(
-                        selected = tab == entry,
-                        onClick = { tab = entry },
-                        icon = {
+            // 悬浮胶囊菜单：不铺满整宽，居中浮在屏幕底部；图标在上、文字在下，
+            // 半透明深色胶囊底，选中项用主色圆角块高亮
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(30.dp))
+                        .background(Color(0xCC232427))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DemoTab.entries.forEach { entry ->
+                        val selected = tab == entry
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                .clickable { tab = entry }
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                        ) {
                             Icon(
                                 when (entry) {
                                     DemoTab.HOME -> Icons.Default.Home
@@ -1544,10 +1562,16 @@ fun DemoApp(
                                     DemoTab.HISTORY -> Icons.Default.List
                                 },
                                 contentDescription = entry.label,
+                                tint = if (selected) Color.White else Color(0xFFC7CBD2),
+                                modifier = Modifier.size(22.dp),
                             )
-                        },
-                        label = { Text(entry.label) },
-                    )
+                            Text(
+                                entry.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) Color.White else Color(0xFFC7CBD2),
+                            )
+                        }
+                    }
                 }
             }
         },
