@@ -31,7 +31,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
@@ -1361,15 +1362,32 @@ fun DemoApp(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    // 顶栏一行排完：左边是来源（详情页换成内容标题），右边是页面级操作。
-                    // 一律用「宽度随内容」的紧凑按钮——Material 的 TextButton 有 64dp 最小宽度，
-                    // 一行放四个就会把元素摊到整屏，看着全是空隙。
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+            // 紧凑顶栏：贴住状态栏下方、48dp 高；不用 TopAppBar 的 64dp 居中排布，
+            // 否则顶部「额头」空带太宽（用户反馈）
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .height(48.dp)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 返回 / 菜单：详情与搜索结果只显示「返回」，其余只显示「菜单」，两者不叠加
+                val showBack = screen is Screen.Detail ||
+                    (tab == DemoTab.HOME && screen is Screen.SearchResults)
+                if (showBack) {
+                    IconButton(onClick = { screen = lastPage?.let { Screen.List(it) } ?: Screen.Loading }) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                    }
+                } else {
+                    IconButton(onClick = { drawerOpen = true }) {
+                        Icon(Icons.Default.Menu, contentDescription = "菜单")
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                         Box(modifier = Modifier.weight(1f)) {
                             if (screen is Screen.Detail) {
                                 // 详情页可以从收藏/历史里打开：标题跟着内容走
@@ -1475,22 +1493,7 @@ fun DemoApp(
                             }
                         }
                     }
-                },
-                navigationIcon = {
-                    // 详情 / 搜索结果只显示「返回」；其余页面只显示「菜单」——两者不叠加
-                    val showBack = screen is Screen.Detail ||
-                        (tab == DemoTab.HOME && screen is Screen.SearchResults)
-                    if (showBack) {
-                        IconButton(onClick = { screen = lastPage?.let { Screen.List(it) } ?: Screen.Loading }) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "返回")
-                        }
-                    } else {
-                        IconButton(onClick = { drawerOpen = true }) {
-                            Icon(Icons.Default.Menu, contentDescription = "菜单")
-                        }
-                    }
-                },
-            )
+            }
         },
         // 首页刷新按钮放在 Scaffold 槽里，保证在内容之上可点；
         // 标签入口（F10）悬浮在它上方：两者同列、右对齐
@@ -1530,65 +1533,11 @@ fun DemoApp(
                 }
             }
         },
-        bottomBar = {
-            // 悬浮胶囊菜单：不铺满整宽，居中浮在屏幕底部；图标在上、文字在下，
-            // 半透明深色胶囊底，选中项用主色圆角块高亮
-            val view = LocalView.current
-            val reduceMotion = rememberReduceMotion()
-            Box(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(30.dp))
-                        .background(Color(0xCC232427))
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    DemoTab.entries.forEach { entry ->
-                        val selected = tab == entry
-                        // 选中高亮用短动画过渡（减少动效时直落目标态）：切换要有可感反馈
-                        val selectedColor by androidx.compose.animation.animateColorAsState(
-                            targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            animationSpec = androidx.compose.animation.core.tween(if (reduceMotion) 0 else 150),
-                            label = "pillSelected",
-                        )
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(selectedColor)
-                                .clickable {
-                                    Haptics.tick(view)
-                                    tab = entry
-                                }
-                                .padding(horizontal = 16.dp, vertical = 6.dp),
-                        ) {
-                            Icon(
-                                when (entry) {
-                                    DemoTab.HOME -> Icons.Default.Home
-                                    DemoTab.FAVORITES -> Icons.Default.Favorite
-                                    DemoTab.HISTORY -> Icons.Default.List
-                                },
-                                contentDescription = entry.label,
-                                tint = if (selected) Color.White else Color(0xFFC7CBD2),
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Text(
-                                entry.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) Color.White else Color(0xFFC7CBD2),
-                            )
-                        }
-                    }
-                }
-            }
-        },
     ) { padding ->
         Surface(modifier = Modifier.fillMaxSize().padding(padding)) {
+            // 胶囊菜单不再占 Scaffold 底栏槽（占槽会在列表下方留一条容器底色空白带），
+            // 改为叠在内容上悬浮；内容用 Box 包一层便于对齐悬浮层
+            Box(modifier = Modifier.fillMaxSize()) {
             // 收藏 / 历史：只在当前 tab 上原地打开，不切回首页
             // （切 tab 会把收藏页整棵销毁 → 先看见首页、返回后滚动位置也没了）
             val libraryOnTop = tab != DemoTab.HOME && screen !is Screen.Detail
@@ -1949,6 +1898,63 @@ fun DemoApp(
                         },
                         modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
                     ) { Text("取消") }
+                }
+            }
+
+                // 悬浮胶囊菜单：叠在内容上（列表滚到底边），图标在上、文字在下，
+                // 半透明深色胶囊底，选中项用主色圆角块高亮
+                Box(
+                    modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(bottom = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val view = LocalView.current
+                    val reduceMotion = rememberReduceMotion()
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(30.dp))
+                            .background(Color(0xCC232427))
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DemoTab.entries.forEach { entry ->
+                            val selected = tab == entry
+                            // 选中高亮用短动画过渡（减少动效时直落目标态）：切换要有可感反馈
+                            val selectedColor by androidx.compose.animation.animateColorAsState(
+                                targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                animationSpec = androidx.compose.animation.core.tween(if (reduceMotion) 0 else 150),
+                                label = "pillSelected",
+                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(selectedColor)
+                                    .clickable {
+                                        Haptics.tick(view)
+                                        tab = entry
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                            ) {
+                                Icon(
+                                    when (entry) {
+                                        DemoTab.HOME -> Icons.Default.Home
+                                        DemoTab.FAVORITES -> Icons.Default.Favorite
+                                        DemoTab.HISTORY -> Icons.Default.List
+                                    },
+                                    contentDescription = entry.label,
+                                    tint = if (selected) Color.White else Color(0xFFC7CBD2),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Text(
+                                    entry.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) Color.White else Color(0xFFC7CBD2),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -2390,7 +2396,8 @@ private fun ListScreen(
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
-            contentPadding = PaddingValues(4.dp),
+            // 底部留胶囊菜单的高度：列表滚到底边，最后一项不被胶囊压住
+            contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 76.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxSize(),
@@ -2471,7 +2478,8 @@ private fun ComicDetail(info: DetailInfo, resumeIndex: Int, onOpenPage: (Int) ->
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            contentPadding = PaddingValues(4.dp),
+            // 底部留胶囊菜单的高度：列表滚到底边，最后一项不被胶囊压住
+            contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 76.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.weight(1f),
@@ -2513,7 +2521,7 @@ private fun TextDetail(text: TextContent?) {
         return
     }
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 80.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         item {
