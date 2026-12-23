@@ -1,5 +1,6 @@
 package com.ghs.mobile
 
+import android.app.Activity
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -18,6 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import com.ghs.mobile.settings.ThemeMode
 import com.ghs.mobile.ui.DemoApp
 import com.ghs.mobile.ui.ProbeScreen
@@ -56,6 +59,16 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Page { MAIN, PROBE, APPEARANCE, WEB, PROXY, READING, BACKUP, BROWSER }
+
+/** 状态栏图标深浅判定：感知亮度低于一半算深底（图标用浅色），否则浅底（图标用深色） */
+private fun isDarkBackground(color: Color): Boolean =
+    0.299f * color.red + 0.587f * color.green + 0.114f * color.blue < 0.5f
+
+private tailrec fun android.content.Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 /** 当前来源的静态信息：首页地址 + 是否真的走代理（配置 `isProxy` / `forceProxy`） */
 private data class SourceProbe(val homeUrl: String?, val usesProxy: Boolean)
@@ -146,6 +159,18 @@ private fun AppRoot() {
         typography = settings.typography(),
     ) {
         Surface(modifier = Modifier.fillMaxSize()) {
+            // 系统状态栏跟着应用主题走：浅色主题取浅色 surface、深色主题取深色 surface，
+            // 不写死颜色；图标深浅按背景明暗定：浅底深图标、深底浅图标，
+            // 时间等状态栏文字始终有对比度。
+            val surfaceColor = MaterialTheme.colorScheme.surface
+            val statusBarContext = LocalContext.current
+            LaunchedEffect(dark, surfaceColor) {
+                val window = statusBarContext.findActivity()?.window ?: return@LaunchedEffect
+                val color = surfaceColor
+                window.statusBarColor = color.toArgb()
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                    .isAppearanceLightStatusBars = !isDarkBackground(color)
+            }
             var page by remember { mutableStateOf(Page.MAIN) }
             // 二级页面（引擎自检 / 设置 / 网络代理 / 网页浏览）必须自己接管返回键：
             // 返回 = 退回主界面，不能交给系统直接退出应用（ui-implementation.md §4.4）
