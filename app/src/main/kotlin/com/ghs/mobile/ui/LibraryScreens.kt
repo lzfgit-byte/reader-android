@@ -49,8 +49,8 @@ fun FavoritesScreen(
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
         state = gridState,
-        // 底部留胶囊菜单的高度：列表滚到底边，最后一项不被胶囊压住
-        contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 96.dp),
+        // 内容铺到屏幕底：胶囊悬浮在列表上，滚到底最后一行滑到胶囊底下（用户反馈：底部不留白带）
+        contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 0.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxSize(),
@@ -90,8 +90,8 @@ fun HistoryScreen(
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
         state = gridState,
-        // 底部留胶囊菜单的高度：列表滚到底边，最后一项不被胶囊压住
-        contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 96.dp),
+        // 内容铺到屏幕底：胶囊悬浮在列表上，滚到底最后一行滑到胶囊底下（用户反馈：底部不留白带）
+        contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 0.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxSize(),

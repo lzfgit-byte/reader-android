@@ -54,6 +54,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 全局 edge-to-edge：窗口铺到系统栏底下，底部不为手势条留一条不透明白带（用户反馈）；
+        // 各区域仍按需消费内 insets：顶栏 statusBarsPadding、Scaffold contentWindowInsets=0
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent { AppRoot() }
     }
 }
@@ -166,10 +169,16 @@ private fun AppRoot() {
             val statusBarContext = LocalContext.current
             LaunchedEffect(dark, surfaceColor) {
                 val window = statusBarContext.findActivity()?.window ?: return@LaunchedEffect
-                val color = surfaceColor
-                window.statusBarColor = color.toArgb()
+            val color = surfaceColor
+            window.statusBarColor = color.toArgb()
+            // 兜底重申全局 edge-to-edge：个别 ROM 会在 onCreate 之后的窗口属性更新里
+            // 把 decorFits 打回，组合完成后幂等再设一次
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+            val insetsController =
                 androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-                    .isAppearanceLightStatusBars = !isDarkBackground(color)
+            insetsController.isAppearanceLightStatusBars = !isDarkBackground(color)
+            // 手势条/导航条图标同理：内容铺到条底下，图标颜色按背景明暗保证对比度
+            insetsController.isAppearanceLightNavigationBars = !isDarkBackground(color)
             }
             var page by remember { mutableStateOf(Page.MAIN) }
             // 二级页面（引擎自检 / 设置 / 网络代理 / 网页浏览）必须自己接管返回键：

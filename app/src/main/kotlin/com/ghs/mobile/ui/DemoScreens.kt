@@ -1385,6 +1385,8 @@ fun DemoApp(
         // 16dp，胶囊跟着偏）；胶囊在块内底部对齐，不被 FAB 列撑出的块高顶到半空
         floatingActionButtonPosition = FabPosition.Center,
         // 内容吃满到屏幕底：不为系统手势条留一条白色带（用户反馈），列表滚动到手势条底下；
+        // 窗口本身已 edge-to-edge（MainActivity setDecorFitsSystemWindows(false)），这里再把
+        // 内边距归零，列表才能真的铺到手势条底下；
         // 状态栏仍由顶栏自己的 statusBarsPadding 垫
         contentWindowInsets = WindowInsets(0),
         topBar = {
@@ -1533,7 +1535,9 @@ fun DemoApp(
             // 胶囊必须显式底部对齐——否则贴在块顶，被 FAB 列（含底部留白）顶悬半空
             Box(modifier = Modifier.fillMaxWidth()) {
                 Box(
-                    modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                    // 胶囊底距 16dp（Scaffold 固定间距）：上一版贴到 8dp 离手势条太近，
+                    // 用户反馈往上稍微移动，取回 16dp
+                    modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
                     contentAlignment = Alignment.Center,
                 ) {
                     val view = LocalView.current
@@ -1547,19 +1551,24 @@ fun DemoApp(
                     val indicatorLeft = remember { Animatable(0f) }
                     val indicatorWidth = remember { Animatable(0f) }
                     // 首帧直落目标位（不从左缘滑进来）；之后切换才滑
+                    // 「首帧」必须等真实测量到位：退出播放器等重新组合时格子/行坐标还是空，
+                    // 零值帧会先消耗掉 indicatorPlaced，测量完成后就从首页格滑向选中格
+                    // （用户反馈：退出播放后指示块从首页跳到收藏）
                     var indicatorPlaced by remember { mutableStateOf(false) }
                     val cell = cellBounds[tab]
                     val rowLeft = rowLeftPx.value
                     val targetLeft = if (cell != null && rowLeft != null) cell.first - rowLeft else 0f
                     val targetWidth = cell?.second ?: 0f
                     LaunchedEffect(targetLeft, targetWidth, reduceMotion) {
-                        if (reduceMotion || !indicatorPlaced) {
-                            indicatorLeft.snapTo(targetLeft)
-                            indicatorWidth.snapTo(targetWidth)
-                            indicatorPlaced = true
-                        } else {
-                            launch { indicatorLeft.animateTo(targetLeft, tween(220)) }
-                            launch { indicatorWidth.animateTo(targetWidth, tween(220)) }
+                        if (cell != null && rowLeft != null) {
+                            if (reduceMotion || !indicatorPlaced) {
+                                indicatorLeft.snapTo(targetLeft)
+                                indicatorWidth.snapTo(targetWidth)
+                                indicatorPlaced = true
+                            } else {
+                                launch { indicatorLeft.animateTo(targetLeft, tween(220)) }
+                                launch { indicatorWidth.animateTo(targetWidth, tween(220)) }
+                            }
                         }
                     }
                     // 白底 + 悬浮阴影跟主题走；选中主色圆角块由这块指示底提供，
@@ -2471,8 +2480,9 @@ private fun ListScreen(
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
-            // 底部留胶囊菜单的高度：列表滚到底边，最后一项不被胶囊压住
-            contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 96.dp),
+            // 内容铺到屏幕底：胶囊悬浮在列表上，滚到底最后一行滑到胶囊底下；
+            // 底部不再留白带给手势条/胶囊（用户反馈）
+            contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 0.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxSize(),
@@ -2553,8 +2563,8 @@ private fun ComicDetail(info: DetailInfo, resumeIndex: Int, onOpenPage: (Int) ->
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            // 底部留胶囊菜单的高度：列表滚到底边，最后一项不被胶囊压住
-            contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 96.dp),
+            // 内容铺到屏幕底：胶囊悬浮在列表上，滚到底最后一行滑到胶囊底下（同首页列表）
+            contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 0.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.weight(1f),
@@ -2596,7 +2606,7 @@ private fun TextDetail(text: TextContent?) {
         return
     }
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 0.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         item {

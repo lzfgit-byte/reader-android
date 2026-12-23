@@ -51,7 +51,9 @@ android {
     defaultConfig {
         applicationId = "com.ghs.mobile"
         minSdk = 26
-        targetSdk = 34
+        // 35：Android 15 起系统对 targetSdk 35 强制 edge-to-edge（个别 ROM 对低 targetSdk
+        // 会把 decorFits 打回 legacy，运行时调用无效），内容才能铺到手势条底下
+        targetSdk = 35
         versionCode = appVersion.first
         versionName = appVersion.second
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

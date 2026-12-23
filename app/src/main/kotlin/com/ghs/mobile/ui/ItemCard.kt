@@ -108,7 +108,7 @@ private fun GridCard(
                     if (layout == ItemCardLayout.LIST) ContentScale.Fit else ContentScale.Crop,
                 )
                 // 收藏星恒悬浮在封面右上角：不随 tags 有无消失（配置不返回 tag 时
-                // 整块条件渲染会连星一起删掉）；36dp 圆底 + 6dp 四周留白 = 48dp 触摸区
+                // 整块条件渲染会连星一起删掉）；48dp 触摸区、星形贴角
                 StarToggle(
                     collected = collected,
                     onToggle = onToggleCollect,
@@ -227,24 +227,31 @@ private fun StarToggle(
             Haptics.confirm(view)
             onToggle()
         },
-        // 36dp 视觉区 + 6dp 留白凑 48dp 触摸区：悬浮在封面角上不占标题行高度；
-        // 不再带实色圆底（用户反馈：收藏不要外面那层蓝包裹），状态只靠星形实心/空心表达
+        // 48dp 触摸区：悬浮在封面角上不占标题行高度；不再带实色圆底
+        // （用户反馈：收藏不要外面那层蓝包裹），状态只靠星形实心/空心表达；
+        // 星形贴封面右上角：到角距离 15dp 收到 5dp，即缩到原来的三分之一
+        // （用户反馈：向右上角靠三分之一）
         modifier = modifier
-            .padding(6.dp)
-            .size(36.dp)
+            .size(48.dp)
             .graphicsLayer {
                 scaleX = bounce.value
                 scaleY = bounce.value
             },
     ) {
-        Icon(
-            // 实心 / 空心两套图标：收藏=实心星，未收藏=空心星；
-            // 纯星形、无圆底也无光晕（用户反馈：浅灰包裹也不要）
-            imageVector = if (collected) Icons.Filled.Star else Icons.Outlined.StarBorder,
-            contentDescription = if (collected) "取消收藏" else "收藏",
-            tint = Color.White,
-            modifier = Modifier.size(18.dp),
-        )
+        Box(Modifier.fillMaxSize()) {
+            Icon(
+                // 实心 / 空心两套图标：收藏=实心星，未收藏=空心星；
+                // 纯星形、无圆底也无光晕（用户反馈：浅灰包裹也不要）
+                imageVector = if (collected) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                contentDescription = if (collected) "取消收藏" else "收藏",
+                // 实心取主题 primary：与底栏选中指示块同色（用户反馈：蓝色实心跟菜单选中保持一致）；
+                // 空心仍白色描边
+                tint = if (collected) MaterialTheme.colorScheme.primary else Color.White,
+                // padding 在 size 前：先留 5dp 角距再量星形本身；写反会变成
+                // 「18dp 容器内缩」，星形只剩 8dp（用户反馈：缩得太小，放大三倍→24dp）
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 5.dp).size(24.dp),
+            )
+        }
     }
 }
 
