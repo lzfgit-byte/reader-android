@@ -100,6 +100,7 @@ import com.ghs.mobile.core.model.Analysis
 import com.ghs.mobile.core.model.AnalysisDetail
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
@@ -1501,11 +1502,69 @@ fun DemoApp(
             val showRefresh = tab == DemoTab.HOME && screen is Screen.List
             val showTag = tab == DemoTab.HOME && tagCache.isNotEmpty() &&
                 (screen is Screen.List || screen is Screen.SearchResults)
-            if (showRefresh || showTag) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+            // 胶囊菜单放在悬浮槽里恒绘制（不占 Scaffold 底栏槽，底部不留空白带；
+            // 收藏/历史 tab 提前 return 也照画）；刷新/标签 FAB 同列靠右、抬到胶囊上方
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
+                    val view = LocalView.current
+                    val reduceMotion = rememberReduceMotion()
+                    // 白底 + 悬浮阴影跟主题走；选中主色圆角块、未选中 onSurfaceVariant
+                    Row(
+                        modifier = Modifier
+                            .shadow(elevation = 8.dp, shape = RoundedCornerShape(30.dp), clip = true)
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DemoTab.entries.forEach { entry ->
+                            val selected = tab == entry
+                            // 选中高亮用短动画过渡（减少动效时直落目标态）：切换要有可感反馈
+                            val selectedColor by androidx.compose.animation.animateColorAsState(
+                                targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                animationSpec = androidx.compose.animation.core.tween(if (reduceMotion) 0 else 150),
+                                label = "pillSelected",
+                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(selectedColor)
+                                    .clickable {
+                                        Haptics.tick(view)
+                                        tab = entry
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                            ) {
+                                Icon(
+                                    when (entry) {
+                                        DemoTab.HOME -> Icons.Default.Home
+                                        DemoTab.FAVORITES -> Icons.Default.Favorite
+                                        DemoTab.HISTORY -> Icons.Default.List
+                                    },
+                                    contentDescription = entry.label,
+                                    tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Text(
+                                    entry.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (showRefresh || showTag) {
+                    Column(
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 76.dp),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                     // 标签：配置的 getTags 有内容才渲染（缺失的入口不渲染，不置灰）
                     if (showTag) {
                         FloatingActionButton(
@@ -1531,15 +1590,15 @@ fun DemoApp(
                         }
                     }
                 }
+                }
             }
         },
     ) { padding ->
         Surface(modifier = Modifier.fillMaxSize().padding(padding)) {
-            // 胶囊菜单不再占 Scaffold 底栏槽（占槽会在列表下方留一条容器底色空白带），
-            // 改为叠在内容上悬浮；内容用 Box 包一层便于对齐悬浮层
-            Box(modifier = Modifier.fillMaxSize()) {
             // 收藏 / 历史：只在当前 tab 上原地打开，不切回首页
             // （切 tab 会把收藏页整棵销毁 → 先看见首页、返回后滚动位置也没了）
+            // 内容包一层 Box：胶囊菜单作为 Box 的最后一个孩子叠在列表上
+            Box(modifier = Modifier.fillMaxSize()) {
             val libraryOnTop = tab != DemoTab.HOME && screen !is Screen.Detail
             if (tab == DemoTab.FAVORITES && libraryOnTop) {
                 FavoritesScreen(
@@ -1762,6 +1821,7 @@ fun DemoApp(
                 }
             }
         }
+        }
     }
 
 
@@ -1898,63 +1958,6 @@ fun DemoApp(
                         },
                         modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
                     ) { Text("取消") }
-                }
-            }
-
-                // 悬浮胶囊菜单：叠在内容上（列表滚到底边），图标在上、文字在下，
-                // 半透明深色胶囊底，选中项用主色圆角块高亮
-                Box(
-                    modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(bottom = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val view = LocalView.current
-                    val reduceMotion = rememberReduceMotion()
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(30.dp))
-                            .background(Color(0xCC232427))
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        DemoTab.entries.forEach { entry ->
-                            val selected = tab == entry
-                            // 选中高亮用短动画过渡（减少动效时直落目标态）：切换要有可感反馈
-                            val selectedColor by androidx.compose.animation.animateColorAsState(
-                                targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                animationSpec = androidx.compose.animation.core.tween(if (reduceMotion) 0 else 150),
-                                label = "pillSelected",
-                            )
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(24.dp))
-                                    .background(selectedColor)
-                                    .clickable {
-                                        Haptics.tick(view)
-                                        tab = entry
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                            ) {
-                                Icon(
-                                    when (entry) {
-                                        DemoTab.HOME -> Icons.Default.Home
-                                        DemoTab.FAVORITES -> Icons.Default.Favorite
-                                        DemoTab.HISTORY -> Icons.Default.List
-                                    },
-                                    contentDescription = entry.label,
-                                    tint = if (selected) Color.White else Color(0xFFC7CBD2),
-                                    modifier = Modifier.size(22.dp),
-                                )
-                                Text(
-                                    entry.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) Color.White else Color(0xFFC7CBD2),
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }
