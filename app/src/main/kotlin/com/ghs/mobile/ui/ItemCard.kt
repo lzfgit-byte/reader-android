@@ -109,15 +109,15 @@ private fun GridCard(
                     Modifier.fillMaxWidth().aspectRatio(4f / 3f),
                     if (layout == ItemCardLayout.LIST) ContentScale.Fit else ContentScale.Crop,
                 )
+                // 收藏星恒悬浮在封面右上角：不随 tags 有无消失（配置不返回 tag 时
+                // 整块条件渲染会连星一起删掉）；36dp 圆底 + 6dp 四周留白 = 48dp 触摸区
+                StarToggle(
+                    collected = collected,
+                    onToggle = onToggleCollect,
+                    modifier = Modifier.align(Alignment.TopEnd),
+                )
                 // 配置返回的 tag 悬浮在封面左上角
                 if (item.tags.isNotEmpty()) {
-                    // 收藏星悬浮在封面右上角：48dp 触摸区 + 半透明圆底，
-                    // 与标题行分离（行高不被撑出空带），与左上角标签也有足够间距
-                    StarToggle(
-                        collected = collected,
-                        onToggle = onToggleCollect,
-                        modifier = Modifier.align(Alignment.TopEnd),
-                    )
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopStart)
@@ -236,11 +236,11 @@ private fun StarToggle(
             Haptics.confirm(view)
             onToggle()
         },
-        // 48dp 触摸区 + 半透明圆底：悬浮在封面角上，不占标题行高度，
-        // 与相邻控件（封面点击、左上角标签）间距足够
+        // 36dp 圆底 + 6dp 留白凑 48dp 触摸区：悬浮在封面角上不占标题行高度，
+        // 圆底比早期 48dp 版本收小一圈，星形与相邻控件（封面点击、左上角标签）间距仍够
         modifier = modifier
-            .padding(4.dp)
-            .size(48.dp)
+            .padding(6.dp)
+            .size(36.dp)
             .background(back, RoundedCornerShape(50))
             .graphicsLayer {
                 scaleX = bounce.value
@@ -252,7 +252,7 @@ private fun StarToggle(
             imageVector = if (collected) Icons.Filled.Star else Icons.Outlined.StarBorder,
             contentDescription = if (collected) "取消收藏" else "收藏",
             tint = Color.White,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(18.dp),
         )
     }
 }
